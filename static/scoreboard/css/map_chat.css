@@ -1,0 +1,130 @@
+#sb-track-map-container {
+  position: fixed;
+  bottom: calc(var(--edge, 14px) * var(--ui-scale, 1));
+  left: calc(var(--edge, 14px) * var(--ui-scale, 1));
+  width: 325px;
+  height: 234px;
+  z-index: 25;
+  display: flex;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+  user-select: none;
+  transform: scale(var(--ui-scale, 1));
+  transform-origin: bottom left;
+  transition: opacity var(--dur, 320ms) ease;
+  animation: mapEnter 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes mapEnter {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+#sb-track-map-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.track-ribbon-casing {
+  fill: none;
+  stroke: rgba(8, 10, 14, 0.88);
+  stroke-width: 26px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.track-ribbon-halo {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: 9px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.track-ribbon-base {
+  fill: none;
+  stroke: #0d0f14;
+  stroke-width: 5.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.track-sector-line {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.5);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 0.3s ease, stroke-width 0.3s ease;
+}
+
+.track-sector-line.sector-yellow {
+  stroke: #facc15 !important;
+  stroke-width: 3.2px !important;
+}
+
+.track-sector-line.sector-red {
+  stroke: #ef4444 !important;
+  stroke-width: 3.2px !important;
+}
+
+.track-pit-lane {
+  fill: none;
+  stroke: rgba(245, 158, 11, 0.75);
+  stroke-width: 1.4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 3, 2.5;
+}
+
+.track-finish-line {
+  stroke: #ffffff;
+  stroke-width: 2px;
+  stroke-linecap: square;
+}
+
+.track-turn-label {
+  font-family: 'Formula1 Bold', 'Formula1 Regular', sans-serif;
+  font-size: 7.5px;
+  fill: rgba(255, 255, 255, 0.55);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.track-turn-apex {
+  fill: rgba(255, 255, 255, 0.3);
+  stroke: none;
+}
+
+.track-car-marker {
+  will-change: transform;
+}
+
+.car-num-text {
+  font-family: 'Formula1 Bold', 'Formula1', sans-serif;
+  font-size: 7px;
+  font-weight: 900;
+  fill: #ffffff;
+  text-anchor: middle;
+  dominant-baseline: central;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.55);
+  stroke-width: 1.2px;
+}
+
+.car-pit-badge {
+  font-family: 'Formula1 Bold', sans-serif;
+  font-size: 6px;
+  font-weight: 900;
+  fill: #facc15;
+}
+
+.car-badge-hypercar { fill: #e10600; }
+.car-badge-gtpro,
+.car-badge-lmgt3    { fill: #f97316; }
+.car-badge-gt4      { fill: #10b981; }
+.car-badge-default  { fill: #3b82f6; }

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" class="is-cef-overlay">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:,">
+  <title>SAMC RaceRoom - Broadcast Scoreboard</title>
+
+  <!-- Modular Scoreboard Styles -->
+  <link rel="stylesheet" href="/static/scoreboard/css/fonts.css">
+  <link rel="stylesheet" href="/static/scoreboard/css/panel.css">
+  <link rel="stylesheet" href="/static/scoreboard/css/header.css">
+  <link rel="stylesheet" href="/static/scoreboard/css/banners.css">
+  <link rel="stylesheet" href="/static/scoreboard/css/standings.css">
+  <link rel="stylesheet" href="/static/scoreboard/css/map_chat.css">
+
+  <script>
+    // Frame-0 Queue buffering for early FiveM Lua ExecuteJavaScript calls
+    window._sbQueue = [];
+    ['updateScoreboard', 'setTime', 'setLap', 'setTimeMode', 'setAutoCycle', 'setEnduranceDisplayMode', 'setRaceMode'].forEach(function(fn) {
+      window[fn] = function() {
+        if (window._sbBridgeReady && window._sbBridge && window._sbBridge[fn]) {
+          return window._sbBridge[fn].apply(null, arguments);
+        }
+        var args = Array.from(arguments);
+        for (var i = 0; i < window._sbQueue.length; i++) {
+          if (window._sbQueue[i].fn === fn) {
+            window._sbQueue[i].args = args;
+            return;
+          }
+        }
+        window._sbQueue.push({ fn: fn, args: args });
+      };
+    });
+  </script>
+</head>
+<body class="is-cef-overlay" data-mode="race">
+  <div id="cef-scoreboard-root" class="overlay-passthrough" style="position: fixed; inset: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; user-select: none;">
+
+    <!-- Broadcast Scoreboard Main Panel (Fixed Position, Non-interactive) -->
+    <div id="scoreboard-panel" data-testid="scoreboard-panel">
+      <!-- ─── Header ─── -->
+      <div id="sb-header" data-testid="scoreboard-header">
+        <div id="sb-timer" data-testid="sb-timer" class="sb-timer">00:00</div>
+        <div id="sb-timing-mode-pill" data-testid="sb-timing-mode-pill">INTERVAL</div>
+        <div id="sb-lap" data-testid="sb-lap">
+          <span class="sb-lap-label">LAP</span>
+          <span id="sb-lap-current" data-testid="sb-lap-current" class="sb-lap-cur">0</span>
+          <span class="sb-lap-sep">/</span>
+          <span id="sb-lap-total" data-testid="sb-lap-total" class="sb-lap-tot">0</span>
+        </div>
+      </div>
+
+      <!-- ─── Dynamic Banners ─── -->
+      <div id="sb-banners"></div>
+
+      <!-- ─── Standings List ─── -->
+      <div id="sb-list"></div>
+    </div>
+
+    <!-- ─── Floating Vector Track Mini-Map (Static Bottom-Left) ─── -->
+    <div id="sb-track-map-container" class="track-map-bottom-left" style="display: none;">
+      <svg id="sb-track-map-svg" viewBox="0 0 380 300">
+        <defs id="track-defs"></defs>
+        <g id="track-base-group"></g>
+        <g id="track-sectors-group"></g>
+        <g id="track-features-group"></g>
+        <g id="track-corners-group"></g>
+        <g id="track-cars-group"></g>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Modular Scoreboard Scripts -->
+  <script src="/static/scoreboard/js/formatters.js?v=3"></script>
+  <script src="/static/scoreboard/js/audio.js?v=3"></script>
+  <script src="/static/scoreboard/js/state.js?v=3"></script>
+  <script src="/static/scoreboard/js/auto_scale.js?v=3"></script>
+  <script src="/static/scoreboard/js/auto_cycles.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/helpers.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/motion.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/timer.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/banners.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/components.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/sprint.js?v=3"></script>
+  <script src="/static/scoreboard/js/render/endurance.js?v=3"></script>
+  <script src="/static/scoreboard/js/render.js?v=3"></script>
+  <script src="/static/scoreboard/js/track_map.js?v=3"></script>
+  <script src="/static/scoreboard/js/ws_bridge.js?v=3"></script>
+  <script src="/static/scoreboard/js/main.js?v=3"></script>
+</body>
+</html>

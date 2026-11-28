@@ -1,0 +1,73 @@
+:root {
+  --ui-scale: 1;
+  --tower-scale: 1;
+  --edge: 14px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 180ms;
+  --dur: 320ms;
+  --dur-move: 480ms;
+
+  --tower-w: 255px;
+  --tower-w-endurance: 255px;
+  --row-h: 36px;
+  --panel-bg: rgba(9, 10, 13, 1);
+  --row-bg: rgba(255, 255, 255, 0.045);
+}
+
+#scoreboard-panel {
+  --accent: rgba(255, 255, 255, 0.85);
+  --accent-tint: transparent;
+
+  position: fixed;
+  top: calc(var(--edge) * var(--ui-scale));
+  right: calc(var(--edge) * var(--ui-scale));
+  width: var(--tower-w);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-bg);
+  border-top: 3px solid var(--accent);
+  border-radius: 6px;
+  font-family: 'Formula1 Regular', 'Formula1', sans-serif;
+  color: #ffffff;
+  overflow: visible;
+  transform: scale(var(--tower-scale));
+  transform-origin: top right;
+  transition: transform var(--dur) var(--ease-out), border-color var(--dur) ease, width var(--dur) var(--ease-out);
+  animation: panelEnter 420ms var(--ease-out) backwards;
+  -webkit-font-smoothing: antialiased;
+}
+
+#scoreboard-panel.panel-endurance {
+  width: var(--tower-w);
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(var(--tower-scale));
+  }
+  to {
+    opacity: 1;
+    transform: scale(var(--tower-scale));
+  }
+}
+
+#scoreboard-panel.panel-flag-red        { --accent: #ef4444; --accent-tint: rgba(239, 68, 68, 0.22); }
+#scoreboard-panel.panel-flag-laps       { --accent: #ef4444; --accent-tint: rgba(239, 68, 68, 0.12); }
+#scoreboard-panel.panel-flag-sc,
+#scoreboard-panel.panel-flag-sc-ending  { --accent: #f7d500; --accent-tint: rgba(247, 213, 0, 0.16); }
+#scoreboard-panel.panel-flag-yellow     { --accent: #facc15; --accent-tint: rgba(250, 204, 21, 0.14); }
+#scoreboard-panel.panel-flag-green      { --accent: #22c55e; --accent-tint: rgba(34, 197, 94, 0.14); }
+#scoreboard-panel.panel-flag-blue       { --accent: #3b82f6; --accent-tint: rgba(59, 130, 246, 0.16); }
+#scoreboard-panel.panel-flag-checkered  { --accent: #ffffff; --accent-tint: rgba(255, 255, 255, 0.16); }
+#scoreboard-panel.panel-flag-formation  { --accent: #818cf8; --accent-tint: rgba(129, 140, 248, 0.12); }
+
+@media (prefers-reduced-motion: reduce) {
+  #scoreboard-panel,
+  #scoreboard-panel * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

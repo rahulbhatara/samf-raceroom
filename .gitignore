@@ -1,0 +1,45 @@
+# Node & TypeScript build outputs
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Database (local runtime data)
+*.db
+*.db-shm
+*.db-wal
+
+# Logs & Screen logs
+/logs/
+*.log
+screenlog.0
+
+# IDE, editors & backups
+.vscode/
+.idea/
+*.swp
+*.swo
+*.bak
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.agent/
+.agents/
+.env
+.env.local
+.env.*
+!.env.example
+!.env.template
+
+# Track definition data (external/runtime backup)
+*trackdef.json
+
+# Coverage & temp files
+coverage/
+.nyc_output/
+.tmp
+*.tmp
+.worktrees/

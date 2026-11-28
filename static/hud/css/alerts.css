@@ -1,0 +1,137 @@
+.halo-alert-wrapper {
+  width: 420px;
+  max-width: 96vw;
+  margin: 0 auto 6px auto;
+  position: relative;
+  z-index: 40;
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 260ms cubic-bezier(0.16, 1, 0.3, 1), max-height 240ms ease;
+  overflow: visible;
+}
+
+.halo-alert-wrapper.is-hidden {
+  display: none !important;
+  opacity: 0 !important;
+  max-height: 0 !important;
+  transform: translate3d(0, -12px, 0) scale(0.95) !important;
+}
+
+#docked-alert-container {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background-color: rgba(9, 9, 11, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.85);
+  position: relative;
+  overflow: hidden;
+  gap: 10px;
+}
+
+/* ─── Single Alert Card Layout (100% Full-Width Readability) ──────────── */
+.halo-alert-card {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* FIA-Style Left Category Badge */
+.halo-alert-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-family: 'Orbitron', 'Formula1 Bold', sans-serif;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+}
+
+.badge-yellow   { background-color: #eab308; color: #000000; }
+.badge-red      { background-color: #ef4444; color: #ffffff; }
+.badge-blue     { background-color: #2563eb; color: #ffffff; }
+.badge-sc       { background-color: #f59e0b; color: #000000; }
+.badge-penalty  { background-color: #be123c; color: #ffffff; }
+.badge-black    { background-color: #18181b; color: #ffffff; border: 1px solid #ffffff; }
+.badge-pit      { background-color: #dc2626; color: #ffffff; }
+.badge-green    { background-color: #22c55e; color: #000000; }
+
+/* Alert Center Info Block */
+.halo-alert-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+
+.halo-alert-title {
+  font-family: 'Orbitron', 'Formula1 Bold', sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.halo-alert-subtitle {
+  font-family: 'Formula1 Regular', sans-serif;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #d4d4d8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.9;
+}
+
+/* ─── Multi-Alert Carousel Indicator Pills ────────────────────────────── */
+.halo-carousel-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.halo-pill {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: rgba(255, 255, 255, 0.25);
+  transition: all 0.2s ease;
+}
+
+.halo-pill.active {
+  width: 14px;
+  border-radius: 3px;
+  background-color: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.7);
+}
+
+.halo-counter {
+  font-family: 'Orbitron', monospace;
+  font-size: 8px;
+  font-weight: 700;
+  color: #a1a1aa;
+  margin-left: 2px;
+}

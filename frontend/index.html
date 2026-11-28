@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/logo_samc.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Race Director Dashboard - RaceRoom</title>
+    <script>
+      (function() {
+        var p = (window.location && window.location.pathname) || '';
+        var s = (window.location && window.location.search) || '';
+        var h = (window.location && window.location.hash) || '';
+        var isOverlay = p.indexOf('/driver_hud') !== -1 ||
+                        p.indexOf('/speedometer') !== -1 ||
+                        p.indexOf('/endurance') !== -1 ||
+                        p.indexOf('/scoreboard') !== -1 ||
+                        p.indexOf('/qualifying_cef') !== -1 ||
+                        p.indexOf('/live_hud') !== -1 ||
+                        p.indexOf('/obs') !== -1 ||
+                        p.indexOf('/broadcast') !== -1 ||
+                        p.indexOf('/cef') !== -1 ||
+                        s.indexOf('driver_hud') !== -1 ||
+                        s.indexOf('speedometer') !== -1 ||
+                        s.indexOf('endurance') !== -1 ||
+                        s.indexOf('scoreboard') !== -1 ||
+                        s.indexOf('obs') !== -1 ||
+                        s.indexOf('broadcast') !== -1 ||
+                        s.indexOf('view=') !== -1 ||
+                        h.indexOf('driver_hud') !== -1 ||
+                        h.indexOf('endurance') !== -1 ||
+                        h.indexOf('obs') !== -1 ||
+                        h.indexOf('scoreboard') !== -1;
+
+        if (isOverlay) {
+          document.documentElement.classList.add('is-cef-overlay');
+          document.documentElement.style.background = 'transparent';
+          document.documentElement.style.backgroundColor = 'transparent';
+          document.documentElement.style.pointerEvents = 'none';
+          document.documentElement.style.userSelect = 'none';
+          document.documentElement.style.webkitUserSelect = 'none';
+        }
+      })();
+    </script>
+    <style>
+      .is-cef-overlay,
+      .is-cef-overlay body,
+      .is-cef-overlay #root {
+        background: transparent !important;
+        background-color: transparent !important;
+        background-image: none !important;
+        pointer-events: none !important;
+        user-select: none !important;
+        -webkit-user-select: none !important;
+        overflow: hidden !important;
+      }
+    </style>
+    <script>
+      // Immediate frame-0 stubs for FiveM / CEF custom speedometer calls
+      // Deduplicated: only keep latest args per function to avoid queue bursts
+      window._hudQueue = [];
+      ['setSpeed', 'setRPM', 'setGear', 'setFuel', 'setHealth', 'setEngine', 'setHeadlights', 'setLeftIndicator', 'setRightIndicator', 'setSeatbelts', 'setOdometer', 'setPitMode', 'setDriverId', 'setDriverName', 'setName', 'updateSpeedometer', 'setSpeedMode'].forEach(function(fn) {
+        window[fn] = function() {
+          if (window._hudBridgeReady && window._hudBridge && window._hudBridge[fn]) {
+            return window._hudBridge[fn].apply(null, arguments);
+          }
+          var args = Array.from(arguments);
+          for (var i = 0; i < window._hudQueue.length; i++) {
+            if (window._hudQueue[i].fn === fn) {
+              window._hudQueue[i].args = args;
+              return;
+            }
+          }
+          window._hudQueue.push({ fn: fn, args: args });
+        };
+      });
+
+      // Immediate frame-0 stubs for FiveM / CEF scoreboard calls
+      // Deduplicated: only keep latest args per function
+      window._sbQueue = [];
+      ['updateScoreboard', 'setTime', 'setLap', 'setTimeMode', 'setAutoCycle', 'setEnduranceDisplayMode', 'setRaceMode'].forEach(function(fn) {
+        window[fn] = function() {
+          if (window._sbBridgeReady && window._sbBridge && window._sbBridge[fn]) {
+            return window._sbBridge[fn].apply(null, arguments);
+          }
+          var args = Array.from(arguments);
+          for (var i = 0; i < window._sbQueue.length; i++) {
+            if (window._sbQueue[i].fn === fn) {
+              window._sbQueue[i].args = args;
+              return;
+            }
+          }
+          window._sbQueue.push({ fn: fn, args: args });
+        };
+      });
+    </script>
+  </head>
+  <body class="bg-zinc-950 text-zinc-100 min-h-screen overflow-x-hidden antialiased selection:bg-amber-500 selection:text-black font-sans">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
