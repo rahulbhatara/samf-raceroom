@@ -21,6 +21,7 @@ const PERIODIC_REFRESH_SECS = 1.0;
 const LIVE_FRAME_SECS = 0.1;
 const MAX_EVENTS_QUEUE = 200;
 const MAX_BUFFERED_BYTES = 1024 * 1024; // 1 MB backpressure guard
+const BACKPRESSURE_RETRY_MS = 50;
 
 function monoNowSecs(): number {
   return Number(process.hrtime.bigint()) / 1e9;
@@ -36,6 +37,7 @@ export class Client {
   private slots = new Map<string, string>();
   private events: string[] = [];
   private flushing = false;
+  private backpressureTimer: NodeJS.Timeout | null = null;
   last_body = new Map<string, string>();
   last_sent_at = new Map<string, number>();
   closed = false;
@@ -54,18 +56,24 @@ export class Client {
     this.conn_id = connId;
   }
 
-  offer(stream: string, message: string): void {
-    if (this.closed || this.ws.readyState !== WebSocket.OPEN) {
-      return;
+  close(): void {
+    this.closed = true;
+    if (this.backpressureTimer !== null) {
+      clearTimeout(this.backpressureTimer);
+      this.backpressureTimer = null;
     }
+    this.slots.clear();
+    this.events.length = 0;
+  }
+
+  offer(stream: string, message: string): void {
+    if (this.closed || this.ws.readyState !== WebSocket.OPEN) return;
     this.slots.set(stream, message);
     this.scheduleFlush();
   }
 
   pushEvent(message: string): void {
-    if (this.closed || this.ws.readyState !== WebSocket.OPEN) {
-      return;
-    }
+    if (this.closed || this.ws.readyState !== WebSocket.OPEN) return;
     if (this.events.length >= MAX_EVENTS_QUEUE) {
       this.events.shift();
     }
@@ -74,51 +82,46 @@ export class Client {
   }
 
   private scheduleFlush(): void {
-    if (this.flushing || this.closed) {
-      return;
-    }
+    if (this.flushing || this.closed) return;
     this.flushing = true;
-    queueMicrotask(() => {
-      this.flush();
-    });
+    queueMicrotask(() => this.flush());
   }
 
   private flush(): void {
     this.flushing = false;
     if (this.closed || this.ws.readyState !== WebSocket.OPEN) {
-      this.closed = true;
+      this.close();
       return;
     }
 
     if (this.ws.bufferedAmount > MAX_BUFFERED_BYTES) {
-      // Drop coalesced state slots under heavy backpressure; keep critical events bounded
       this.slots.clear();
+      if (this.events.length > 0 && this.backpressureTimer === null) {
+        this.backpressureTimer = setTimeout(() => {
+          this.backpressureTimer = null;
+          this.flush();
+        }, BACKPRESSURE_RETRY_MS);
+      }
       return;
     }
 
+    const onSendError = (err?: Error): void => {
+      if (err) this.close();
+    };
+
     try {
       while (this.events.length > 0) {
-        const evt = this.events.shift()!;
-        this.ws.send(evt, (err) => {
-          if (err) {
-            this.closed = true;
-          }
-        });
+        this.ws.send(this.events.shift()!, onSendError);
       }
-
       if (this.slots.size > 0) {
         const pending = Array.from(this.slots.values());
         this.slots.clear();
         for (const msg of pending) {
-          this.ws.send(msg, (err) => {
-            if (err) {
-              this.closed = true;
-            }
-          });
+          this.ws.send(msg, onSendError);
         }
       }
     } catch {
-      this.closed = true;
+      this.close();
     }
   }
 }
@@ -129,12 +132,7 @@ export class Broadcaster {
   private dirtyRoles = new Set<ClientRole>(ROLES);
   live_dirty = true;
   private flushRequested = false;
-  private lastBuild: Record<ClientRole, number> = {
-    dash: 0.0,
-    board: 0.0,
-    hud: 0.0,
-    live: 0.0,
-  };
+  private lastBuild: Record<ClientRole, number> = { dash: 0.0, board: 0.0, hud: 0.0, live: 0.0 };
   private lastFlagMonitor = 0.0;
   private lastLive = 0.0;
   private lastPeriodic = 0.0;
@@ -150,7 +148,7 @@ export class Broadcaster {
   }
 
   unregister(client: Client): void {
-    client.closed = true;
+    client.close();
     this.clients.delete(client);
     try {
       if (
@@ -173,10 +171,7 @@ export class Broadcaster {
   }
 
   markDirty(roles?: readonly ClientRole[], immediate = false): void {
-    const targetRoles = roles ?? ROLES;
-    for (const r of targetRoles) {
-      this.dirtyRoles.add(r);
-    }
+    for (const r of roles ?? ROLES) this.dirtyRoles.add(r);
     if (immediate) {
       this.flushRequested = true;
       if (!this.immediateScheduled && this.timer !== null) {
@@ -218,22 +213,12 @@ export class Broadcaster {
   }
 
   private static sanitizedView(full: Record<string, unknown>): Record<string, unknown> {
-    const view: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(full)) {
-      if (k === "log_entries" || k === "driver_lap_timings" || k === "online_admins") {
-        continue;
-      }
-      view[k] = v;
-    }
-
+    const { log_entries: _l, driver_lap_timings: _t, online_admins: _a, ...view } = full;
     const driversRaw = Array.isArray(full.drivers) ? full.drivers : [];
     view.drivers = driversRaw.map((d) => {
-      if (d && typeof d === "object") {
-        const copy: Record<string, unknown> = { ...(d as Record<string, unknown>) };
-        delete copy.penalty_log;
-        return copy;
-      }
-      return d;
+      if (!d || typeof d !== "object") return d;
+      const { penalty_log: _p, ...rest } = d as Record<string, unknown>;
+      return rest;
     });
     view.type = "state";
     view.graphics_active = full.graphics_active ?? true;
@@ -307,43 +292,38 @@ export class Broadcaster {
       for (const r of ROLES) this.dirtyRoles.add(r);
     }
 
-    if (this.clients.size === 0) {
-      return;
-    }
+    if (this.clients.size === 0) return;
 
     const rolesPresent = new Set<ClientRole>();
     for (const c of this.clients) {
-      if (!c.closed) {
-        rolesPresent.add(c.role);
-      }
+      if (!c.closed) rolesPresent.add(c.role);
     }
 
     const dueRoles = new Set<ClientRole>();
     for (const role of rolesPresent) {
       const last = this.lastBuild[role];
-      const heartbeat = now - last >= HEARTBEAT_SECS;
       if (
         (this.dirtyRoles.has(role) && (forced || now - last >= STATE_MIN_INTERVAL[role])) ||
-        heartbeat
+        now - last >= HEARTBEAT_SECS
       ) {
         dueRoles.add(role);
       }
     }
 
-    let rawDash: Record<string, unknown> | null = null;
-    let rawSanitized: Record<string, unknown> | null = null;
-    const rawHud = new Map<number, Record<string, unknown>>();
+    const messages: Partial<Record<ClientRole, string>> = {};
+    const hudPayloads = new Map<number, string>();
 
     if (dueRoles.size > 0) {
-      let full: Record<string, unknown> | null = null;
       if (dueRoles.has("dash") || dueRoles.has("board") || dueRoles.has("live")) {
-        full = this.buildStateDict();
-      }
-      if (dueRoles.has("dash") && full !== null) {
-        rawDash = { ...full, type: "state" };
-      }
-      if ((dueRoles.has("board") || dueRoles.has("live")) && full !== null) {
-        rawSanitized = Broadcaster.sanitizedView(full);
+        const full = this.buildStateDict();
+        if (dueRoles.has("dash")) {
+          messages.dash = JSON.stringify({ ...full, type: "state" });
+        }
+        if (dueRoles.has("board") || dueRoles.has("live")) {
+          const sanitizedStr = JSON.stringify(Broadcaster.sanitizedView(full));
+          messages.board = sanitizedStr;
+          messages.live = sanitizedStr;
+        }
       }
       if (dueRoles.has("hud")) {
         const positions = rc.computePositions();
@@ -353,8 +333,8 @@ export class Broadcaster {
         for (const c of this.clients) {
           if (c.role !== "hud" || c.closed) continue;
           const did = c.driver_id ?? 0;
-          if (!rawHud.has(did)) {
-            rawHud.set(did, rc.buildHudPayload(did, positions, blackFlags));
+          if (!hudPayloads.has(did)) {
+            hudPayloads.set(did, JSON.stringify(rc.buildHudPayload(did, positions, blackFlags)));
           }
         }
       }
@@ -373,23 +353,7 @@ export class Broadcaster {
     ) {
       this.lastLive = now;
       this.live_dirty = false;
-      const frame = rc.buildLiveFrame();
-      liveMsg = JSON.stringify({ type: "pos", ts: Date.now() / 1000, cars: frame });
-    }
-
-    const messages: Partial<Record<ClientRole, string>> = {};
-    if (rawDash !== null) {
-      messages.dash = JSON.stringify(rawDash);
-    }
-    if (rawSanitized !== null) {
-      const sanitizedStr = JSON.stringify(rawSanitized);
-      messages.board = sanitizedStr;
-      messages.live = sanitizedStr;
-    }
-
-    const hudPayloads = new Map<number, string>();
-    for (const [did, payload] of rawHud.entries()) {
-      hudPayloads.set(did, JSON.stringify(payload));
+      liveMsg = JSON.stringify({ type: "pos", ts: Date.now() / 1000, cars: rc.buildLiveFrame() });
     }
 
     const nowTs = Date.now() / 1000;
@@ -405,24 +369,17 @@ export class Broadcaster {
         const body = hudPayloads.get(c.driver_id ?? 0);
         if (body === undefined) continue;
         const lastAt = c.last_sent_at.get("state") ?? 0.0;
-        if (body === c.last_body.get("state") && now - lastAt < HEARTBEAT_SECS) {
-          continue;
-        }
+        if (body === c.last_body.get("state") && now - lastAt < HEARTBEAT_SECS) continue;
         c.last_body.set("state", body);
         c.last_sent_at.set("state", now);
-        if (body.endsWith("}")) {
-          c.offer("state", `${body.slice(0, -1)},"server_ts":${nowTs.toFixed(3)}}`);
-        } else {
-          c.offer("state", body);
-        }
+        c.offer(
+          "state",
+          body.endsWith("}") ? `${body.slice(0, -1)},"server_ts":${nowTs.toFixed(3)}}` : body,
+        );
       } else {
         const msg = messages[c.role];
-        if (msg !== undefined) {
-          c.offer("state", msg);
-        }
-        if (c.role === "live" && liveMsg !== null) {
-          c.offer("pos", liveMsg);
-        }
+        if (msg !== undefined) c.offer("state", msg);
+        if (c.role === "live" && liveMsg !== null) c.offer("pos", liveMsg);
       }
     }
 

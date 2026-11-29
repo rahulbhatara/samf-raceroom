@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Request, Response } from "express";
+import type { CookieOptions, Request, Response } from "express";
 import { getState } from "../state.js";
 import { getClientIp, getSessionUser, SESSION_COOKIE_NAME } from "./middleware.js";
 import { SessionUser } from "./session.js";
@@ -14,20 +14,15 @@ const MAX_TRACKED_IPS = 1000;
 function pruneStaleIps(now: number): void {
   for (const [ip, timestamps] of failedAttempts.entries()) {
     const fresh = timestamps.filter((t) => now - t < RATE_LIMIT_WINDOW_SECS);
-    if (fresh.length === 0) {
-      failedAttempts.delete(ip);
-    } else {
-      failedAttempts.set(ip, fresh);
-    }
+    if (fresh.length === 0) failedAttempts.delete(ip);
+    else failedAttempts.set(ip, fresh);
   }
 }
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now() / 1000;
   const existing = failedAttempts.get(ip);
-  if (!existing) {
-    return false;
-  }
+  if (!existing) return false;
   const fresh = existing.filter((t) => now - t < RATE_LIMIT_WINDOW_SECS);
   if (fresh.length === 0) {
     failedAttempts.delete(ip);
@@ -41,15 +36,15 @@ function recordFailedAttempt(ip: string): void {
   const now = Date.now() / 1000;
   if (failedAttempts.size >= MAX_TRACKED_IPS) {
     pruneStaleIps(now);
+    while (failedAttempts.size >= MAX_TRACKED_IPS) {
+      const oldest = failedAttempts.keys().next().value;
+      if (oldest === undefined) break;
+      failedAttempts.delete(oldest);
+    }
   }
-  const existing = failedAttempts.get(ip) ?? [];
-  const fresh = existing.filter((t) => now - t < RATE_LIMIT_WINDOW_SECS);
+  const fresh = (failedAttempts.get(ip) ?? []).filter((t) => now - t < RATE_LIMIT_WINDOW_SECS);
   fresh.push(now);
   failedAttempts.set(ip, fresh);
-}
-
-function clearFailedAttempts(ip: string): void {
-  failedAttempts.delete(ip);
 }
 
 function escapeHtml(value: string): string {
@@ -93,6 +88,21 @@ function loginErrorPage(error: string): string {
 </html>`;
 }
 
+function sessionCookieOptions(req: Request): CookieOptions {
+  const env = (process.env.ENVIRONMENT ?? "").toLowerCase();
+  const isSecure =
+    req.protocol === "https" ||
+    req.headers["x-forwarded-proto"] === "https" ||
+    env === "production" ||
+    env === "prod";
+  return {
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecure,
+  };
+}
+
 export function loginPage(req: Request, res: Response): void {
   const user = getSessionUser(req);
   if (user) {
@@ -106,10 +116,7 @@ export function loginPage(req: Request, res: Response): void {
     return;
   }
 
-  res
-    .status(200)
-    .type("html")
-    .send("<h1>SAMC RaceRoom</h1><p>Frontend dist not found</p>");
+  res.status(200).type("html").send("<h1>SAMC RaceRoom</h1><p>Frontend dist not found</p>");
 }
 
 export function loginHandler(req: Request, res: Response): void {
@@ -141,34 +148,28 @@ export function loginHandler(req: Request, res: Response): void {
     return;
   }
 
-  clearFailedAttempts(ip);
+  failedAttempts.delete(ip);
+
+  // Prune expired sessions so in-memory session storage remains bounded.
+  for (const [sid, sess] of state.sessions.entries()) {
+    if (sess.isExpired()) state.sessions.delete(sid);
+  }
 
   const sessionId = crypto.randomUUID();
-  const sessionUser = new SessionUser({
-    user_id: user.id,
-    username: user.username,
-    role: user.role,
-    driver_number: user.driver_number,
-  });
-
-  state.sessions.set(sessionId, sessionUser);
-
-  const env = (process.env.ENVIRONMENT ?? "").toLowerCase();
-  const forwardedProto = req.headers["x-forwarded-proto"];
-  const isSecure =
-    req.protocol === "https" ||
-    forwardedProto === "https" ||
-    env === "production" ||
-    env === "prod";
+  state.sessions.set(
+    sessionId,
+    new SessionUser({
+      user_id: user.id,
+      username: user.username,
+      role: user.role,
+      driver_number: user.driver_number,
+    }),
+  );
 
   res.cookie(SESSION_COOKIE_NAME, sessionId, {
-    path: "/",
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isSecure,
+    ...sessionCookieOptions(req),
     maxAge: 86400 * 1000,
   });
-
   res.redirect(302, user.role === "admin" ? "/dashboard" : "/driver_hud");
 }
 
@@ -179,6 +180,6 @@ export function logoutHandler(req: Request, res: Response): void {
   if (sessionId) {
     state.sessions.delete(sessionId);
   }
-  res.clearCookie(SESSION_COOKIE_NAME, { path: "/" });
+  res.clearCookie(SESSION_COOKIE_NAME, sessionCookieOptions(req));
   res.redirect(302, "/login");
 }

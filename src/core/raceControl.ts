@@ -7,6 +7,7 @@ import {
   type DriverHudData,
   type DriverLapTimingPublic,
   type DriverTelemetryPublic,
+  type FlagEvents,
   type Flags,
   type Penalty,
   type QualifyingState,
@@ -19,8 +20,12 @@ import {
 } from "../models/index.js";
 import { generateBrightColor } from "../db/database.js";
 import { config } from "./config.js";
-import { EnduranceEngine, type ScoreboardEntryInput } from "./enduranceEngine.js";
-import { FlagManager } from "./flagManager.js";
+import {
+  EnduranceEngine,
+  type EnduranceCarState,
+  type ScoreboardEntryInput,
+} from "./enduranceEngine.js";
+import { FlagManager, getYellowSectors } from "./flagManager.js";
 import { LapTimingEngine } from "./lapTiming.js";
 import { PenaltyManager, type CarTrackSnapshot } from "./penaltyManager.js";
 import { QualifyingEngine } from "./qualifyingEngine.js";
@@ -33,19 +38,15 @@ export function nowTimestamp(): number {
 }
 
 function formatWibDate(forFilename: boolean): string {
-  const wibMs = Date.now() + 7 * 3600 * 1000;
-  const d = new Date(wibMs);
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
   const pad = (n: number): string => String(n).padStart(2, "0");
-  const yyyy = d.getUTCFullYear();
-  const mm = pad(d.getUTCMonth() + 1);
-  const dd = pad(d.getUTCDate());
-  const hh = pad(d.getUTCHours());
-  const mi = pad(d.getUTCMinutes());
-  if (forFilename) {
-    return `${yyyy}-${mm}-${dd}_${hh}-${mi}`;
-  }
-  const ss = pad(d.getUTCSeconds());
-  return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`;
+  const datePart = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  const timePart = `${pad(d.getUTCHours())}${forFilename ? "-" : ":"}${pad(d.getUTCMinutes())}`;
+  return forFilename ? `${datePart}_${timePart}` : `${datePart} ${timePart}:${pad(d.getUTCSeconds())}`;
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
 }
 
 export interface LapView {
@@ -160,19 +161,40 @@ export class RaceControl {
   }
 
   private normalizeTeamName(name: string): string {
-    const clean = (name || "")
+    return (name || "")
       .replace(/\[.*?\]|\(.*?\)|<.*?>|\{.*?\}/g, "")
       .trim()
-      .toLowerCase();
-    return clean.split(/\s+/).filter(Boolean).join(" ");
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  private resolveTotalLaps(allowEnduranceZero = false): number {
+    if (allowEnduranceZero && this.is_endurance) return 0;
+    if (this.cef_total_laps > 0) return this.cef_total_laps;
+    return this.track_manager.getTrackDef()?.total_laps ?? 0;
+  }
+
+  private getFlagEvents(): FlagEvents {
+    return {
+      safety_car_end_time: this.safety_car_end_time,
+      green_flag_end_time: this.green_flag_end_time,
+      sequence_start_time: this.sequence_start_time,
+    };
+  }
+
+  private resolveEnduranceCar(driverId: number, driverName?: string): EnduranceCarState | null {
+    const direct = this.endurance.cars.get(driverId);
+    if (direct) return direct;
+    const name = driverName ?? this.drivers.get(driverId)?.name;
+    return name ? this.endurance.getCarByDriver(name) : null;
   }
 
   setTeamLogos(logos: Record<string, string>): void {
     const mapped: Record<string, string> = {};
     for (const [k, v] of Object.entries(logos)) {
-      if (v) {
-        mapped[this.normalizeTeamName(k)] = v;
-      }
+      if (v) mapped[this.normalizeTeamName(k)] = v;
     }
     this.team_logos = mapped;
   }
@@ -188,9 +210,7 @@ export class RaceControl {
   }
 
   removeTeamLogo(name: string): void {
-    if (name) {
-      delete this.team_logos[this.normalizeTeamName(name)];
-    }
+    if (name) delete this.team_logos[this.normalizeTeamName(name)];
   }
 
   setSponsors(sponsors: SponsorPayload[]): void {
@@ -198,21 +218,13 @@ export class RaceControl {
   }
 
   getTeamLogo(teamName: string): string {
-    if (!teamName) return "";
-    return this.team_logos[this.normalizeTeamName(teamName)] ?? "";
+    return teamName ? (this.team_logos[this.normalizeTeamName(teamName)] ?? "") : "";
   }
 
   // ─── Logging ────────────────────────────────────────────────────────
 
   private openLogHandle(): void {
-    if (this.logFd !== null) {
-      try {
-        fs.closeSync(this.logFd);
-      } catch {
-        // ignore close errors
-      }
-      this.logFd = null;
-    }
+    this.close();
     try {
       fs.mkdirSync("logs", { recursive: true });
       this.logFd = fs.openSync(this.log_file, "a");
@@ -223,9 +235,7 @@ export class RaceControl {
   }
 
   log(message: string): void {
-    const timestamp = formatWibDate(false);
-    const logLine = `[${timestamp}] ${message}`;
-
+    const logLine = `[${formatWibDate(false)}] ${message}`;
     this.log_entries.push(logLine);
     if (this.log_entries.length > MAX_LOG_ENTRIES) {
       this.log_entries.splice(0, this.log_entries.length - MAX_LOG_ENTRIES);
@@ -242,7 +252,6 @@ export class RaceControl {
         this.logFd = null;
       }
     }
-
     console.log(logLine);
   }
 
@@ -251,7 +260,7 @@ export class RaceControl {
       try {
         fs.closeSync(this.logFd);
       } catch {
-        // ignore
+        // ignore close errors
       }
       this.logFd = null;
     }
@@ -273,27 +282,21 @@ export class RaceControl {
     for (const [driverId, t] of this.drivers_telemetry.entries()) {
       const driver = this.drivers.get(driverId);
       const driverName = driver ? driver.name : `Driver #${driverId}`;
-      const teamColor = driver ? driver.color : "#F59E0B";
       const teamName = driver ? driver.team : "";
       let penaltySecs = driver ? driver.total_penalty_seconds : 0;
 
-      let endCar = null;
-      const isEnduranceActive = this.session_mode === "endurance";
-      if (isEnduranceActive) {
-        endCar = this.endurance.cars.get(driverId) ?? this.endurance.getCarByDriver(driverName);
-        if (endCar && endCar.penalty_seconds > 0) {
-          penaltySecs = Math.max(penaltySecs, endCar.penalty_seconds);
-        }
+      const endCar = this.is_endurance ? this.resolveEnduranceCar(driverId, driverName) : null;
+      if (endCar && endCar.penalty_seconds > 0) {
+        penaltySecs = Math.max(penaltySecs, endCar.penalty_seconds);
       }
 
-      const isHazard = this.flag_manager.isHazard(driverId);
       const view = this.lapView(driverId, ts);
       const finIdx = finishPos.get(driverId);
 
       driversTelem.push({
         driver_id: driverId,
         driver_name: driverName,
-        team_color: teamColor,
+        team_color: driver ? driver.color : "#F59E0B",
         team: teamName,
         logo_url: this.getTeamLogo(teamName),
         current_lap: t.current_lap,
@@ -308,14 +311,14 @@ export class RaceControl {
         rpm: t.last_telemetry_at > 0 ? t.rpm : null,
         gear: t.last_telemetry_at > 0 ? t.gear : null,
         penalty_seconds: penaltySecs,
-        is_hazard: isHazard,
+        is_hazard: this.flag_manager.isHazard(driverId),
         is_finished: t.is_finished,
         finish_order_idx: t.is_finished && finIdx !== undefined ? finIdx + 1 : null,
         give_back_active: t.give_back_active,
         give_back_target_number: t.give_back_target_number,
         give_back_remaining_seconds: t.give_back_remaining_seconds,
-        gap_to_leader: isEnduranceActive && endCar ? endCar.gap_to_overall_leader : 0.0,
-        interval: isEnduranceActive && endCar ? endCar.interval_overall : 0.0,
+        gap_to_leader: endCar ? endCar.gap_to_overall_leader : 0.0,
+        interval: endCar ? endCar.interval_overall : 0.0,
         laps_behind_leader: 0,
         laps_behind_prev: 0,
         gap_frozen: false,
@@ -333,58 +336,39 @@ export class RaceControl {
         const ba = a.best_lap !== null && a.best_lap > 0 ? a.best_lap : Number.POSITIVE_INFINITY;
         const bb = b.best_lap !== null && b.best_lap > 0 ? b.best_lap : Number.POSITIVE_INFINITY;
         if (ba !== bb) return ba - bb;
-        const la =
-          a.best_lap !== null && a.best_lap > 0 ? a.last_lap_recorded_at : Number.POSITIVE_INFINITY;
-        const lb =
-          b.best_lap !== null && b.best_lap > 0 ? b.last_lap_recorded_at : Number.POSITIVE_INFINITY;
-        if (la !== lb) return la - lb;
-        return a.driver_id - b.driver_id;
+        const la = Number.isFinite(ba) ? a.last_lap_recorded_at : Number.POSITIVE_INFINITY;
+        const lb = Number.isFinite(bb) ? b.last_lap_recorded_at : Number.POSITIVE_INFINITY;
+        return la !== lb ? la - lb : a.driver_id - b.driver_id;
       });
 
       const firstBest = rankedQ[0]?.best_lap;
-      const poleLap = firstBest !== undefined && firstBest !== null && firstBest > 0 ? firstBest : null;
+      const poleLap = firstBest && firstBest > 0 ? firstBest : null;
       let prevLap = poleLap;
 
       for (const dt of rankedQ) {
-        if (dt.best_lap === null || dt.best_lap <= 0) {
-          dt.gap_to_leader = 0.0;
-          dt.interval = 0.0;
-        } else if (dt.best_lap === poleLap) {
+        if (!dt.best_lap || dt.best_lap <= 0 || dt.best_lap === poleLap) {
           dt.gap_to_leader = 0.0;
           dt.interval = 0.0;
         } else {
-          dt.gap_to_leader = Math.round((dt.best_lap - (poleLap ?? 0.0)) * 1000) / 1000;
-          dt.interval = Math.round((dt.best_lap - (prevLap ?? poleLap ?? 0.0)) * 1000) / 1000;
+          dt.gap_to_leader = round3(dt.best_lap - (poleLap ?? 0.0));
+          dt.interval = round3(dt.best_lap - (prevLap ?? poleLap ?? 0.0));
         }
-        if (dt.best_lap !== null && dt.best_lap > 0) {
-          prevLap = dt.best_lap;
-        }
+        if (dt.best_lap && dt.best_lap > 0) prevLap = dt.best_lap;
       }
       return rankedQ;
     }
 
-    if (this.session_mode !== "endurance" && driversTelem.length > 0) {
+    if (!this.is_endurance && driversTelem.length > 0) {
       const ranked = [...driversTelem].sort((a, b) => {
-        if (a.current_lap !== b.current_lap) {
-          return b.current_lap - a.current_lap;
-        }
+        if (a.current_lap !== b.current_lap) return b.current_lap - a.current_lap;
         const fa = a.is_finished ? (finishPos.get(a.driver_id) ?? 999999) : 999999;
         const fb = b.is_finished ? (finishPos.get(b.driver_id) ?? 999999) : 999999;
-        if (fa !== fb) {
-          return fa - fb;
-        }
-        const da = a.is_finished ? 0.0 : a.d_race_m;
-        const db = b.is_finished ? 0.0 : b.d_race_m;
-        return db - da;
+        if (fa !== fb) return fa - fb;
+        return b.d_race_m - a.d_race_m;
       });
 
       const leader = ranked[0]!;
-      const leaderD = leader.d_race_m;
-      const leaderLap = leader.current_lap;
-      let prevD = leaderD;
-      let prevSpeed = leader.speed_mps;
-      let prevLap = leaderLap;
-
+      let prev = leader;
       const speeds = ranked
         .filter((dt) => dt.speed_mps > 0 && !dt.is_finished)
         .map((dt) => dt.speed_mps)
@@ -393,9 +377,7 @@ export class RaceControl {
 
       ranked.forEach((dt, idx) => {
         const finIdx = finishPos.get(dt.driver_id);
-        if (finIdx !== undefined) {
-          dt.finish_order_idx = finIdx + 1;
-        }
+        if (finIdx !== undefined) dt.finish_order_idx = finIdx + 1;
 
         if (idx === 0) {
           dt.gap_to_leader = 0.0;
@@ -404,19 +386,17 @@ export class RaceControl {
           dt.laps_behind_prev = 0;
           dt.gap_frozen = false;
         } else {
-          const lapsDownLeader = Math.max(0, leaderLap - dt.current_lap);
-          const lapsDownPrev = Math.max(0, prevLap - dt.current_lap);
-          dt.laps_behind_leader = lapsDownLeader;
-          dt.laps_behind_prev = lapsDownPrev;
+          dt.laps_behind_leader = Math.max(0, leader.current_lap - dt.current_lap);
+          dt.laps_behind_prev = Math.max(0, prev.current_lap - dt.current_lap);
 
           const finGap = this.finish_gaps.get(dt.driver_id);
           if (dt.is_finished && finGap !== undefined) {
             dt.gap_to_leader = finGap;
             dt.interval = this.finish_intervals.get(dt.driver_id) ?? finGap;
             dt.gap_frozen = true;
-          } else if (lapsDownLeader >= 1) {
-            dt.gap_to_leader = lapsDownLeader;
-            dt.interval = lapsDownPrev;
+          } else if (dt.laps_behind_leader >= 1) {
+            dt.gap_to_leader = dt.laps_behind_leader;
+            dt.interval = dt.laps_behind_prev;
             dt.gap_frozen = false;
           } else {
             const caution =
@@ -432,22 +412,16 @@ export class RaceControl {
               dt.interval = prevGap[1];
               dt.gap_frozen = true;
             } else {
-              const distLeader = Math.max(0.0, leaderD - dt.d_race_m);
-              const vEffLeader = Math.max(dt.speed_mps, leader.speed_mps, packSpeed, 10.0);
-              dt.gap_to_leader = Math.round((distLeader / vEffLeader) * 1000) / 1000;
-
-              const distPrev = Math.max(0.0, prevD - dt.d_race_m);
-              const vEffPrev = Math.max(dt.speed_mps, prevSpeed, packSpeed, 10.0);
-              dt.interval = Math.round((distPrev / vEffPrev) * 1000) / 1000;
+              const vLeader = Math.max(dt.speed_mps, leader.speed_mps, packSpeed, 10.0);
+              const vPrev = Math.max(dt.speed_mps, prev.speed_mps, packSpeed, 10.0);
+              dt.gap_to_leader = round3(Math.max(0.0, leader.d_race_m - dt.d_race_m) / vLeader);
+              dt.interval = round3(Math.max(0.0, prev.d_race_m - dt.d_race_m) / vPrev);
               dt.gap_frozen = false;
               this.lastLiveGaps.set(dt.driver_id, [dt.gap_to_leader, dt.interval]);
             }
           }
         }
-
-        prevD = dt.d_race_m;
-        prevSpeed = dt.speed_mps;
-        prevLap = dt.current_lap;
+        prev = dt;
       });
 
       return ranked;
@@ -457,72 +431,35 @@ export class RaceControl {
   }
 
   lapView(driverId: number, now: number): LapView {
-    if (this.session_mode === "endurance") {
-      const driver = this.drivers.get(driverId);
-      const name = driver ? driver.name : "";
-      let car = this.endurance.cars.get(driverId);
-      if (!car && name) {
-        const cNum = this.endurance.matchCarByDriverName(name);
-        if (cNum !== null) {
-          car = this.endurance.cars.get(cNum);
-        }
-      }
+    if (this.is_endurance) {
+      const car = this.resolveEnduranceCar(driverId);
       if (car) {
         const t = this.lap_timing.getTiming(car.car_number);
-        let current = 0.0;
-        let last = 0.0;
-        let best: number | null = null;
-        let lapStart = 0.0;
-        let lastRecordedAt = 0.0;
-        if (t) {
-          last = t.last_lap_time;
-          best = Number.isFinite(t.best_lap) ? t.best_lap : null;
-          lastRecordedAt = t.last_lap_recorded_at;
-          if (t.lap_start_time > 0 && !car.is_finished) {
-            current = Math.round(Math.max(0.0, now - t.lap_start_time) * 1000) / 1000;
-            lapStart = t.lap_start_time;
-          }
-        }
+        const best = t && Number.isFinite(t.best_lap) ? t.best_lap : null;
+        const activeLap = Boolean(t && t.lap_start_time > 0 && !car.is_finished);
         const classBest = this.endurance.class_fastest_laps.get(car.car_class);
         return {
-          current,
-          last,
+          current: activeLap && t ? round3(Math.max(0.0, now - t.lap_start_time)) : 0.0,
+          last: t ? t.last_lap_time : 0.0,
           best,
           lap_count: Math.max(0, Math.floor(car.total_checkpoints / 4)),
           is_fastest: Boolean(classBest !== undefined && best !== null && best === classBest),
-          last_recorded_at: lastRecordedAt,
-          lap_start: lapStart,
+          last_recorded_at: t ? t.last_lap_recorded_at : 0.0,
+          lap_start: activeLap && t ? t.lap_start_time : 0.0,
         };
       }
     }
 
-    const lapData = this.lap_timing.getTiming(driverId);
-    let current = 0.0;
-    let last = 0.0;
-    let best: number | null = null;
-    let lapCount = 0;
-    let lastRecordedAt = 0.0;
-    let lapStart = 0.0;
-
-    if (lapData) {
-      if (lapData.lap_start_time > 0 && !lapData.finish_recorded && !lapData.best_lap_locked) {
-        current = Math.round(Math.max(0.0, now - lapData.lap_start_time) * 1000) / 1000;
-        lapStart = lapData.lap_start_time;
-      }
-      last = lapData.last_lap_time;
-      best = Number.isFinite(lapData.best_lap) ? lapData.best_lap : null;
-      lapCount = lapData.lap_count;
-      lastRecordedAt = lapData.last_lap_recorded_at;
-    }
-
+    const d = this.lap_timing.getTiming(driverId);
+    const activeLap = Boolean(d && d.lap_start_time > 0 && !d.finish_recorded && !d.best_lap_locked);
     return {
-      current,
-      last,
-      best,
-      lap_count: lapCount,
+      current: activeLap && d ? round3(Math.max(0.0, now - d.lap_start_time)) : 0.0,
+      last: d ? d.last_lap_time : 0.0,
+      best: d && Number.isFinite(d.best_lap) ? d.best_lap : null,
+      lap_count: d ? d.lap_count : 0,
       is_fastest: this.lap_timing.fastest_lap_holder_id === driverId,
-      last_recorded_at: lastRecordedAt,
-      lap_start: lapStart,
+      last_recorded_at: d ? d.last_lap_recorded_at : 0.0,
+      lap_start: activeLap && d ? d.lap_start_time : 0.0,
     };
   }
 
@@ -548,12 +485,8 @@ export class RaceControl {
   }
 
   private buildQualifyingState(): QualifyingState | null {
-    if (this.session_mode !== "qualifying") {
-      return null;
-    }
-    if (!this.qualifying.active) {
-      this.qualifying.activate();
-    }
+    if (this.session_mode !== "qualifying") return null;
+    if (!this.qualifying.active) this.qualifying.activate();
     return {
       phase: this.qualifying.phase,
       display_time: this.qualifying.display_time,
@@ -580,23 +513,9 @@ export class RaceControl {
 
   getRaceData(now?: number): RaceDataResponse {
     const ts = now ?? nowTimestamp();
-    const driversTelem = this.buildPublicTelemetryList(ts);
-    const track = this.track_manager.getTrackDef();
-    const totalLaps =
-      this.cef_total_laps > 0 ? this.cef_total_laps : track ? track.total_laps : 0;
-
-    const enduranceState =
-      this.session_mode === "endurance"
-        ? this.endurance.buildPublicState(this.team_logos, ts, this.lap_timing)
-        : null;
-
     return {
       flags: { ...this.flags },
-      flag_events: {
-        safety_car_end_time: this.safety_car_end_time,
-        green_flag_end_time: this.green_flag_end_time,
-        sequence_start_time: this.sequence_start_time,
-      },
+      flag_events: this.getFlagEvents(),
       active_penalty: this.active_penalty ? { ...this.active_penalty } : null,
       drivers: Array.from(this.drivers.values()).map((d) => ({
         ...d,
@@ -608,14 +527,16 @@ export class RaceControl {
       online_admins: [],
       yellow_alerts: [...this.yellow_alerts],
       leader_lap: this.leader_lap,
-      total_laps: totalLaps,
-      drivers_telemetry: driversTelem,
+      total_laps: this.resolveTotalLaps(),
+      drivers_telemetry: this.buildPublicTelemetryList(ts),
       driver_lap_timings: this.buildLapTimingList(ts),
       qualifying_state: this.buildQualifyingState(),
       overall_fastest_lap: this.overallFastestView(),
       fastest_lap_holder: this.fastestHolderView(),
       session_mode: this.session_mode,
-      endurance_state: enduranceState,
+      endurance_state: this.is_endurance
+        ? this.endurance.buildPublicState(this.team_logos, ts, this.lap_timing)
+        : null,
       race_elapsed_secs: this.race_elapsed_secs,
       team_logos: { ...this.team_logos },
       broadcast_focus: this.broadcast_focus,
@@ -628,7 +549,7 @@ export class RaceControl {
   }
 
   private overallFastestView(): number | null {
-    if (this.session_mode === "endurance") {
+    if (this.is_endurance) {
       const vals = Array.from(this.endurance.class_fastest_laps.values()).filter((v) => v > 0);
       return vals.length > 0 ? Math.min(...vals) : null;
     }
@@ -638,17 +559,27 @@ export class RaceControl {
   }
 
   private fastestHolderView(): string | null {
-    if (this.session_mode === "endurance") {
+    if (this.is_endurance) {
       const best = this.overallFastestView();
       if (best === null) return null;
       for (const [cls, val] of this.endurance.class_fastest_laps.entries()) {
-        if (val === best) {
-          return this.endurance.class_fastest_lap_holders.get(cls) ?? null;
-        }
+        if (val === best) return this.endurance.class_fastest_lap_holders.get(cls) ?? null;
       }
       return null;
     }
     return this.lap_timing.fastest_lap_holder_name || null;
+  }
+
+  private resolveDriverGiveBack(
+    driverNumber: number,
+    endCar: EnduranceCarState | null,
+    ts: number,
+  ): [boolean, number | null, number] {
+    const direct = this.penalty_manager.getGiveBackStatus(driverNumber, ts);
+    if (!direct[0] && endCar && endCar.car_number !== driverNumber) {
+      return this.penalty_manager.getGiveBackStatus(endCar.car_number, ts);
+    }
+    return direct;
   }
 
   getDriverHudData(
@@ -660,113 +591,56 @@ export class RaceControl {
     this.monitorFlags();
 
     const driver = this.drivers.get(driverNumber) ?? null;
-    const isEndurance = this.session_mode === "endurance";
-    let endCar = null;
-    if (isEndurance) {
-      endCar = this.endurance.cars.get(driverNumber) ?? null;
-      if (!endCar && driver) {
-        const cNum = this.endurance.matchCarByDriverName(driver.name);
-        if (cNum !== null) {
-          endCar = this.endurance.cars.get(cNum) ?? null;
-        }
-      }
-    }
-
-    let carClass: string | null = null;
-    let classPosition: number | null = null;
-    let gapToClassLeader: number | null = null;
-
+    const endCar = this.is_endurance ? this.resolveEnduranceCar(driverNumber, driver?.name) : null;
     const view = this.lapView(driverNumber, ts);
-    let personalPosition = 0;
-    let personalLap = 0;
-    let timeDiff = 0.0;
-    let totalLaps = 0;
-
-    if (isEndurance && endCar) {
-      personalPosition = endCar.overall_position;
-      personalLap = endCar.total_laps;
-      timeDiff = endCar.gap_to_overall_leader;
-      totalLaps = 0;
-      carClass = endCar.car_class;
-      classPosition = endCar.class_position;
-      gapToClassLeader = endCar.gap_to_class_leader;
-    } else {
-      const telem = this.drivers_telemetry.get(driverNumber);
-      if (telem) {
-        personalLap = telem.current_lap;
-        timeDiff = telem.time_diff;
-        const posMap = positions ?? this.computePositions();
-        personalPosition = posMap.get(driverNumber) ?? 0;
-      }
-      const track = this.track_manager.getTrackDef();
-      totalLaps = this.cef_total_laps > 0 ? this.cef_total_laps : track ? track.total_laps : 0;
-    }
-
-    let [gbActive, gbTarget, gbRem] = this.penalty_manager.getGiveBackStatus(driverNumber, ts);
-    if (!gbActive && isEndurance && this.endurance.cars.size > 0 && driver) {
-      const cMatch = this.endurance.matchCarByDriverName(driver.name);
-      if (cMatch !== null) {
-        [gbActive, gbTarget, gbRem] = this.penalty_manager.getGiveBackStatus(cMatch, ts);
-      }
-    }
+    const telem = this.drivers_telemetry.get(driverNumber);
+    const [gbActive, gbTarget, gbRem] = this.resolveDriverGiveBack(driverNumber, endCar, ts);
 
     return {
       driver: driver ? { ...driver, penalty_log: [...driver.penalty_log] } : null,
       flags: { ...this.flags },
-      flag_events: {
-        safety_car_end_time: this.safety_car_end_time,
-        green_flag_end_time: this.green_flag_end_time,
-        sequence_start_time: this.sequence_start_time,
-      },
+      flag_events: this.getFlagEvents(),
       active_penalty: this.active_penalty ? { ...this.active_penalty } : null,
       current_lap_time: view.current,
       last_lap_time: view.last,
       best_lap: view.best,
-      personal_position: personalPosition,
-      personal_lap: personalLap,
-      time_diff: timeDiff,
-      total_laps: totalLaps,
+      personal_position: endCar
+        ? endCar.overall_position
+        : telem
+          ? ((positions ?? this.computePositions()).get(driverNumber) ?? 0)
+          : 0,
+      personal_lap: endCar ? endCar.total_laps : (telem?.current_lap ?? 0),
+      time_diff: endCar ? endCar.gap_to_overall_leader : (telem?.time_diff ?? 0.0),
+      total_laps: endCar ? 0 : this.resolveTotalLaps(),
       leader_lap: this.leader_lap,
       give_back_active: gbActive,
       give_back_target_number: gbTarget,
       give_back_remaining_seconds: gbRem,
-      car_class: carClass,
-      class_position: classPosition,
-      gap_to_class_leader: gapToClassLeader,
+      car_class: endCar ? endCar.car_class : null,
+      class_position: endCar ? endCar.class_position : null,
+      gap_to_class_leader: endCar ? endCar.gap_to_class_leader : null,
     };
   }
 
   getRaceSessionState(now?: number): RaceSessionState {
     const ts = now ?? nowTimestamp();
     const track = this.track_manager.getTrackDef();
-    const totalLaps =
-      this.cef_total_laps > 0 ? this.cef_total_laps : track ? track.total_laps : 0;
-    const trackName = track ? track.track_name : null;
-
-    const driversTelem = this.buildPublicTelemetryList(ts);
-    const enduranceState =
-      this.session_mode === "endurance"
-        ? this.endurance.buildPublicState(this.team_logos, ts, this.lap_timing)
-        : null;
-
     return {
-      track_name: trackName,
-      total_laps: totalLaps,
+      track_name: track ? track.track_name : null,
+      total_laps: this.resolveTotalLaps(),
       leader_lap: this.leader_lap,
       race_elapsed_secs: this.race_elapsed_secs,
-      drivers_telemetry: driversTelem,
+      drivers_telemetry: this.buildPublicTelemetryList(ts),
       flags: { ...this.flags },
-      flag_events: {
-        safety_car_end_time: this.safety_car_end_time,
-        green_flag_end_time: this.green_flag_end_time,
-        sequence_start_time: this.sequence_start_time,
-      },
+      flag_events: this.getFlagEvents(),
       driver_lap_timings: this.buildLapTimingList(ts),
       qualifying_state: this.buildQualifyingState(),
       overall_fastest_lap: this.overallFastestView(),
       fastest_lap_holder: this.fastestHolderView(),
       session_mode: this.session_mode,
-      endurance_state: enduranceState,
+      endurance_state: this.is_endurance
+        ? this.endurance.buildPublicState(this.team_logos, ts, this.lap_timing)
+        : null,
     };
   }
 
@@ -781,7 +655,7 @@ export class RaceControl {
   onGreenFlagStart(now?: number): void {
     const t = now ?? nowTimestamp();
     this.lap_timing.initializeGridLapAnchors(Array.from(this.drivers.keys()), t);
-    if (this.session_mode === "endurance") {
+    if (this.is_endurance) {
       for (const car of this.endurance.cars.values()) {
         const existing = this.lap_timing.getTiming(car.car_number);
         if (car.total_laps === 0 && (!existing || existing.lap_start_time <= 0.0)) {
@@ -791,12 +665,12 @@ export class RaceControl {
     }
   }
 
-  endRace(): void {
+  endRace(now?: number): void {
     this.flags.checkered_flag = true;
     this.race_state = RaceState.FINISHED;
     this.log("RACE FINISHED - CHECKERED FLAG");
 
-    if (this.session_mode === "endurance") {
+    if (this.is_endurance) {
       this.endurance.phase = "finished";
       for (const [cNum, car] of this.endurance.cars.entries()) {
         if (!car.is_finished) {
@@ -806,18 +680,14 @@ export class RaceControl {
           }
         }
         const telem = this.drivers_telemetry.get(cNum);
-        if (telem) {
-          telem.is_finished = true;
-        }
+        if (telem) telem.is_finished = true;
       }
     } else {
-      const track = this.track_manager.getTrackDef();
-      const totalLaps =
-        this.cef_total_laps > 0 ? this.cef_total_laps : track ? track.total_laps : 0;
+      const totalLaps = this.resolveTotalLaps();
       if (totalLaps > 0) {
         for (const [did, telem] of this.drivers_telemetry.entries()) {
           if (telem.current_lap >= totalLaps && !telem.is_finished) {
-            this.recordSprintFinish(did, telem);
+            this.recordSprintFinish(did, telem, now);
           }
         }
       }
@@ -832,7 +702,7 @@ export class RaceControl {
     this.log("=============================");
   }
 
-  resetRace(): void {
+  private resetSessionState(): void {
     this.flag_manager.reset();
     this.penalty_manager.reset();
     this.lap_timing.reset();
@@ -842,53 +712,38 @@ export class RaceControl {
     this.cef_total_laps = 0;
     this.race_elapsed_secs = 0.0;
     this.leader_lap = 0;
+    this.grid_set = false;
     this.finish_order = [];
     this.finish_times.clear();
     this.finish_gaps.clear();
     this.finish_intervals.clear();
     this.lastLiveGaps.clear();
+    this.broadcast_focus = null;
+    this.race_state = RaceState.PRE_RACE;
+  }
+
+  resetRace(): void {
+    this.resetSessionState();
     this.drivers.clear();
     this.drivers_telemetry.clear();
     this.rebuildNameCache();
-    this.broadcast_focus = null;
-    this.race_state = RaceState.PRE_RACE;
-
     this.log_file = `logs/race_${formatWibDate(true)}.txt`;
     this.log("RACE RESET - ALL DATA CLEARED");
-    if (this.session_mode === "endurance" && this.endurance.cars.size > 0) {
+    if (this.is_endurance && this.endurance.cars.size > 0) {
       this.syncEnduranceCarsToDrivers();
     }
   }
 
   restartRace(): void {
-    this.flag_manager.reset();
-    this.penalty_manager.reset();
-    this.lap_timing.reset();
-    this.qualifying.reset();
-    this.endurance.reset();
-    this.sequence_start_time = 0.0;
-    this.cef_total_laps = 0;
-    this.race_elapsed_secs = 0.0;
-    this.leader_lap = 0;
-    this.finish_order = [];
-    this.finish_times.clear();
-    this.finish_gaps.clear();
-    this.finish_intervals.clear();
-    this.lastLiveGaps.clear();
-    this.race_state = RaceState.PRE_RACE;
-
+    this.resetSessionState();
     for (const telem of this.drivers_telemetry.values()) {
       telem.reset();
     }
     for (const driver of this.drivers.values()) {
       driver.blue_flag = false;
     }
-
-    this.grid_set = false;
-    this.leader_lap = 0;
-    this.broadcast_focus = null;
     this.log("RACE RESTARTED - positions reset, drivers kept");
-    if (this.session_mode === "endurance" && this.endurance.cars.size > 0) {
+    if (this.is_endurance && this.endurance.cars.size > 0) {
       this.syncEnduranceCarsToDrivers();
     }
   }
@@ -899,7 +754,7 @@ export class RaceControl {
     }
     this.grid_set = true;
     this.leader_lap = 0;
-    if (this.session_mode === "endurance" && this.endurance.cars.size > 0) {
+    if (this.is_endurance && this.endurance.cars.size > 0) {
       this.endurance.updateStandingsAndGaps(this.track_manager);
     }
     this.log(`GRID SET - ${this.drivers_telemetry.size} drivers`);
@@ -913,35 +768,30 @@ export class RaceControl {
 
   matchDriverByName(name: string): number | null {
     if (!name) return null;
-    const direct = this.nameToNumber.get(name.toLowerCase());
+    const direct =
+      this.nameToNumber.get(name.toLowerCase()) ?? this.nameToNumber.get(name.trim().toLowerCase());
     if (direct !== undefined) return direct;
 
-    const trimmed = this.nameToNumber.get(name.trim().toLowerCase());
-    if (trimmed !== undefined) return trimmed;
-
-    if (this.session_mode === "endurance") {
+    if (this.is_endurance) {
       const matchedCar = this.endurance.matchCarByDriverName(name);
       if (matchedCar !== null) return matchedCar;
     }
 
     const norm = RaceControl.normalizeDriverName(name);
-    if (norm) {
-      const cached = this.nameToNumber.get(norm);
-      if (cached !== undefined) return cached;
+    if (!norm) return null;
+    const cached = this.nameToNumber.get(norm);
+    if (cached !== undefined) return cached;
 
-      const normParts = norm.split(" ").filter(Boolean);
-      const nLast = normParts[normParts.length - 1];
-      if (nLast) {
-        const candidates = new Set<number>();
-        for (const d of this.drivers.values()) {
-          const dParts = RaceControl.normalizeDriverName(d.name).split(" ").filter(Boolean);
-          if (dParts[dParts.length - 1] === nLast) {
-            candidates.add(d.number);
-          }
-        }
-        if (candidates.size === 1) {
-          return candidates.values().next().value ?? null;
-        }
+    const normParts = norm.split(" ");
+    const nLast = normParts[normParts.length - 1];
+    if (nLast) {
+      const candidates = new Set<number>();
+      for (const d of this.drivers.values()) {
+        const dParts = RaceControl.normalizeDriverName(d.name).split(" ");
+        if (dParts[dParts.length - 1] === nLast) candidates.add(d.number);
+      }
+      if (candidates.size === 1) {
+        return candidates.values().next().value ?? null;
       }
     }
     return null;
@@ -952,9 +802,7 @@ export class RaceControl {
     this.nameToNumber.set(name.toLowerCase(), number);
     this.nameToNumber.set(name.trim().toLowerCase(), number);
     const norm = RaceControl.normalizeDriverName(name);
-    if (norm) {
-      this.nameToNumber.set(norm, number);
-    }
+    if (norm) this.nameToNumber.set(norm, number);
   }
 
   rebuildNameCache(): void {
@@ -962,9 +810,11 @@ export class RaceControl {
     for (const d of this.drivers.values()) {
       this.indexName(d.name, d.number);
     }
-    for (const [cNum, car] of this.endurance.cars.entries()) {
-      for (const rName of car.roster) {
-        this.indexName(rName, cNum);
+    if (this.is_endurance) {
+      for (const [cNum, car] of this.endurance.cars.entries()) {
+        for (const rName of car.roster) {
+          this.indexName(rName, cNum);
+        }
       }
     }
     this.classMapCache = null;
@@ -973,7 +823,7 @@ export class RaceControl {
   syncEnduranceCarsToDrivers(): void {
     if (this.endurance.cars.size === 0) return;
 
-    if (this.session_mode === "endurance") {
+    if (this.is_endurance) {
       for (const dNum of Array.from(this.drivers.keys())) {
         if (!this.endurance.cars.has(dNum)) {
           this.removeDriver(dNum);
@@ -984,22 +834,17 @@ export class RaceControl {
     for (const [cNum, car] of this.endurance.cars.entries()) {
       const activeName = car.active_driver ?? car.roster[0] ?? `Car #${cNum}`;
       const teamDisplay = car.car_class ? `${car.team_name} [${car.car_class}]` : car.team_name;
-
       const existingDriver = this.drivers.get(cNum);
-      let gridPos: number;
-      if (car.grid_position > 0) {
-        gridPos = car.grid_position;
-      } else if (existingDriver && existingDriver.grid_position > 0) {
-        gridPos = existingDriver.grid_position;
-        car.grid_position = gridPos;
-      } else {
-        gridPos = cNum;
-        car.grid_position = gridPos;
-      }
+      const gridPos =
+        car.grid_position > 0
+          ? car.grid_position
+          : existingDriver && existingDriver.grid_position > 0
+            ? existingDriver.grid_position
+            : cNum;
+      car.grid_position = gridPos;
 
       const activeIdx = car.roster.includes(activeName) ? car.roster.indexOf(activeName) : 0;
-      const activePhoto =
-        car.driver_photos[activeIdx] ?? car.driver_photos[0] ?? "";
+      const activePhoto = car.driver_photos[activeIdx] ?? car.driver_photos[0] ?? "";
 
       if (existingDriver) {
         existingDriver.name = activeName;
@@ -1014,9 +859,7 @@ export class RaceControl {
 
     this.rebuildNameCache();
     this.endurance.updateStandingsAndGaps(this.track_manager);
-    this.log(
-      `RACE CONTROL: Synchronized ${this.endurance.cars.size} endurance cars into drivers grid.`,
-    );
+    this.log(`RACE CONTROL: Synchronized ${this.endurance.cars.size} endurance cars into drivers grid.`);
   }
 
   addDriver(
@@ -1028,16 +871,79 @@ export class RaceControl {
     photoUrl = "",
   ): void {
     const existing = this.drivers.get(number);
-    const effectivePhoto = photoUrl || (existing ? existing.photo_url : "");
-    const driver = createDriver(number, name, team, color, gridPosition, effectivePhoto);
-    this.drivers.set(number, driver);
-    if (existing && existing.name !== name) {
-      this.rebuildNameCache();
+    if (existing) {
+      const nameChanged = existing.name !== name;
+      existing.name = name;
+      existing.team = team;
+      existing.color = color;
+      existing.grid_position = gridPosition;
+      if (photoUrl) existing.photo_url = photoUrl;
+      if (nameChanged) {
+        this.rebuildNameCache();
+      } else {
+        this.indexName(name, number);
+      }
     } else {
+      this.drivers.set(number, createDriver(number, name, team, color, gridPosition, photoUrl));
       this.indexName(name, number);
     }
     this.classMapCache = null;
     this.log(`DRIVER ADDED: #${number} ${name} (${team}) - Grid P${gridPosition}`);
+  }
+
+  renumberDriver(
+    oldNumber: number,
+    newNumber: number,
+    name: string,
+    team: string,
+    color: string,
+    gridPosition: number,
+    photoUrl?: string,
+  ): void {
+    const existing = this.drivers.get(oldNumber);
+    if (!existing) {
+      this.addDriver(newNumber, name, team, color, gridPosition, photoUrl ?? "");
+      return;
+    }
+
+    existing.number = newNumber;
+    existing.name = name;
+    existing.team = team;
+    existing.color = color;
+    existing.grid_position = gridPosition;
+    if (photoUrl !== undefined) existing.photo_url = photoUrl;
+
+    if (oldNumber !== newNumber) {
+      this.drivers.delete(oldNumber);
+      this.drivers.set(newNumber, existing);
+
+      const moveMapEntry = <T>(m: Map<number, T>): void => {
+        const val = m.get(oldNumber);
+        if (val !== undefined) {
+          m.delete(oldNumber);
+          m.set(newNumber, val);
+        }
+      };
+
+      moveMapEntry(this.drivers_telemetry);
+      moveMapEntry(this.finish_times);
+      moveMapEntry(this.finish_gaps);
+      moveMapEntry(this.finish_intervals);
+      moveMapEntry(this.lastLiveGaps);
+      this.finish_order = this.finish_order.map((id) => (id === oldNumber ? newNumber : id));
+      if (this.broadcast_focus === oldNumber) {
+        this.broadcast_focus = newNumber;
+      }
+      this.penalty_manager.renumberDriver(oldNumber, newNumber);
+    }
+
+    this.lap_timing.renumberDriver(oldNumber, newNumber, name);
+    this.rebuildNameCache();
+    this.log(
+      oldNumber !== newNumber
+        ? `DRIVER RENUMBERED: #${oldNumber} -> #${newNumber} ${name} (${team})`
+        : `DRIVER UPDATED: #${newNumber} ${name} (${team})`,
+    );
   }
 
   removeDriver(number: number): void {
@@ -1046,6 +952,14 @@ export class RaceControl {
       this.drivers.delete(number);
       this.drivers_telemetry.delete(number);
       this.lap_timing.resetDriver(number);
+      this.finish_order = this.finish_order.filter((id) => id !== number);
+      this.finish_times.delete(number);
+      this.finish_gaps.delete(number);
+      this.finish_intervals.delete(number);
+      this.lastLiveGaps.delete(number);
+      if (this.broadcast_focus === number) {
+        this.broadcast_focus = null;
+      }
       this.rebuildNameCache();
       this.log(`DRIVER REMOVED: #${number} ${driver.name}`);
     }
@@ -1054,6 +968,14 @@ export class RaceControl {
   clearDrivers(): void {
     this.drivers.clear();
     this.drivers_telemetry.clear();
+    this.lap_timing.reset();
+    this.penalty_manager.reset();
+    this.finish_order = [];
+    this.finish_times.clear();
+    this.finish_gaps.clear();
+    this.finish_intervals.clear();
+    this.lastLiveGaps.clear();
+    this.broadcast_focus = null;
     this.rebuildNameCache();
     this.log("ALL DRIVERS CLEARED");
   }
@@ -1061,20 +983,28 @@ export class RaceControl {
   // ─── External Controls & Track ──────────────────────────────────────
 
   updateRaceTime(secs: number | null, force = false): boolean {
-    if (this.race_state === RaceState.FINISHED) {
-      return false;
-    }
-    if (secs !== null && Number.isFinite(secs) && secs >= 0.0) {
-      if (!force && this.race_elapsed_secs > 0.0 && secs > this.race_elapsed_secs) {
-        const diff = secs - this.race_elapsed_secs;
-        if (diff <= config.TIMER_JITTER_WINDOW_SECS) {
+    if (this.race_state === RaceState.FINISHED) return false;
+    if (secs === null || !Number.isFinite(secs) || secs < 0.0) return false;
+
+    if (!force && this.race_elapsed_secs > 0.0) {
+      const isCountdown = this.session_mode === "qualifying" || this.session_mode === "endurance";
+      if (isCountdown) {
+        // Countdown timer ticks DOWN: reject small upward jitter spikes.
+        const upwardJump = secs - this.race_elapsed_secs;
+        if (upwardJump > 0.0 && upwardJump <= config.TIMER_JITTER_WINDOW_SECS) {
+          return false;
+        }
+      } else {
+        // Sprint elapsed timer ticks UP: reject small downward jitter spikes.
+        const downwardJump = this.race_elapsed_secs - secs;
+        if (downwardJump > 0.0 && downwardJump <= config.TIMER_JITTER_WINDOW_SECS) {
           return false;
         }
       }
-      this.race_elapsed_secs = secs;
-      return true;
     }
-    return false;
+
+    this.race_elapsed_secs = secs;
+    return true;
   }
 
   setCefTotalLaps(total: number): void {
@@ -1088,9 +1018,9 @@ export class RaceControl {
     const name = this.track_manager.loadTrackDef(jsonStr);
     const track = this.track_manager.getTrackDef();
     this.cef_total_laps = 0;
-    const pts = track ? track.centerline.length : 0;
-    const pitPts = track ? track.pit_lane.length : 0;
-    this.log(`TRACK LOADED: ${name} (${pts} pts, ${pitPts} pit pts)`);
+    this.log(
+      `TRACK LOADED: ${name} (${track ? track.centerline.length : 0} pts, ${track ? track.pit_lane.length : 0} pit pts)`,
+    );
     return name;
   }
 
@@ -1101,27 +1031,26 @@ export class RaceControl {
   // ─── Scoreboard & Laps ──────────────────────────────────────────────
 
   static computeLapFromCheckpoints(checkpoints: number): [number, number] {
-    if (checkpoints <= 0) {
-      return [0, 0];
-    }
+    if (checkpoints <= 0) return [0, 0];
     const lap = Math.floor(checkpoints / 4) + 1;
     const rem = checkpoints % 4;
-    const sector = rem === 2 ? 2 : rem === 3 ? 3 : 1;
-    return [lap, sector];
+    return [lap, rem === 2 ? 2 : rem === 3 ? 3 : 1];
   }
 
-  private recordSprintFinish(driverId: number, telem: DriverTelemetry): void {
+  private recordSprintFinish(driverId: number, telem: DriverTelemetry, now?: number): void {
     if (telem.is_finished) return;
     telem.is_finished = true;
     if (!this.finish_order.includes(driverId)) {
       this.finish_order.push(driverId);
     }
-    const finishNow = this.race_elapsed_secs > 0 ? this.race_elapsed_secs : nowTimestamp();
+    const finishNow = now ?? nowTimestamp();
     this.finish_times.set(driverId, finishNow);
 
     const track = this.track_manager.getTrackDef();
     if (track && track.total_length_m > 0) {
-      telem.d_race_m = telem.current_lap * track.total_length_m;
+      // Unfinished cars on lap L have d_race_m in [L * len, (L+1) * len).
+      // Place finished cars at (L + 1) * len so they remain strictly ahead in distance & sorting.
+      telem.d_race_m = Math.max(telem.d_race_m, (telem.current_lap + 1) * track.total_length_m);
     }
 
     this.lap_timing.lockBestLap(driverId);
@@ -1129,53 +1058,35 @@ export class RaceControl {
     if (this.finish_order.length === 1) {
       this.finish_gaps.set(driverId, 0.0);
       this.finish_intervals.set(driverId, 0.0);
+      return;
+    }
+
+    const winnerId = this.finish_order[0]!;
+    const prevId = this.finish_order[this.finish_order.length - 2]!;
+    const winnerTime = this.finish_times.get(winnerId) ?? finishNow;
+    const prevTime = this.finish_times.get(prevId) ?? finishNow;
+    const winnerLap = this.drivers_telemetry.get(winnerId)?.current_lap ?? 0;
+    const prevLap = this.drivers_telemetry.get(prevId)?.current_lap ?? 0;
+    const lapsDownWinner = Math.max(0, winnerLap - telem.current_lap);
+    const lapsDownPrev = Math.max(0, prevLap - telem.current_lap);
+
+    if (lapsDownWinner >= 1) {
+      this.finish_gaps.set(driverId, lapsDownWinner);
+      this.finish_intervals.set(driverId, lapsDownPrev);
     } else {
-      const winnerId = this.finish_order[0]!;
-      const winnerTelem = this.drivers_telemetry.get(winnerId);
-      const winnerTime = this.finish_times.get(winnerId) ?? finishNow;
-      const prevId = this.finish_order[this.finish_order.length - 2]!;
-      const prevTime = this.finish_times.get(prevId) ?? finishNow;
-
-      const winnerLap = winnerTelem ? winnerTelem.current_lap : 0;
-      const myLap = telem.current_lap;
-      const lapsDownWinner = Math.max(0, winnerLap - myLap);
-
-      const prevTelem = this.drivers_telemetry.get(prevId);
-      const prevLap = prevTelem ? prevTelem.current_lap : 0;
-      const lapsDownPrev = Math.max(0, prevLap - myLap);
-
-      if (lapsDownWinner >= 1) {
-        this.finish_gaps.set(driverId, lapsDownWinner);
-        this.finish_intervals.set(driverId, lapsDownPrev);
-      } else {
-        this.finish_gaps.set(driverId, Math.round(Math.max(0.0, finishNow - winnerTime) * 1000) / 1000);
-        this.finish_intervals.set(
-          driverId,
-          Math.round(Math.max(0.0, finishNow - prevTime) * 1000) / 1000,
-        );
-      }
+      this.finish_gaps.set(driverId, round3(Math.max(0.0, finishNow - winnerTime)));
+      this.finish_intervals.set(driverId, round3(Math.max(0.0, finishNow - prevTime)));
     }
   }
 
-  updateDriverLapFromCheckpoint(driverId: number, checkpoints: number): boolean {
+  updateDriverLapFromCheckpoint(driverId: number, checkpoints: number, now?: number): boolean {
     const [lap, sector] = RaceControl.computeLapFromCheckpoints(checkpoints);
     const telem = this.drivers_telemetry.get(driverId);
     let shouldBroadcast = false;
-
-    const isEndurance = this.session_mode === "endurance";
-    const track = this.track_manager.getTrackDef();
-    const totalLaps = isEndurance
-      ? 0
-      : this.cef_total_laps > 0
-        ? this.cef_total_laps
-        : track
-          ? track.total_laps
-          : 0;
+    const totalLaps = this.resolveTotalLaps(true);
 
     if (telem) {
-      if (telem.is_finished) {
-        return false;
-      }
+      if (telem.is_finished) return false;
 
       const lastCp = telem.last_checkpoint;
       if (
@@ -1187,53 +1098,40 @@ export class RaceControl {
         return false;
       }
 
-      if (checkpoints > 0) {
-        telem.last_checkpoint = Math.max(lastCp, checkpoints);
-      } else if (checkpoints === 0) {
-        telem.last_checkpoint = 0;
-      }
-
-      if (sector > 0) {
-        telem.current_sector = sector;
-      }
+      telem.last_checkpoint = checkpoints > 0 ? Math.max(lastCp, checkpoints) : 0;
+      if (sector > 0) telem.current_sector = sector;
 
       let effectiveLap = lap;
-      if (isEndurance) {
+      if (this.is_endurance) {
         const endCar = this.endurance.cars.get(driverId);
-        if (endCar && endCar.total_laps > 0) {
-          effectiveLap = endCar.total_laps;
-        }
+        if (endCar && endCar.total_laps > 0) effectiveLap = endCar.total_laps;
       }
-
       if (totalLaps > 0 && checkpoints >= totalLaps * 4) {
         effectiveLap = Math.min(lap, totalLaps);
       }
 
-      if (effectiveLap > telem.current_lap) {
+      const prevLap = telem.current_lap;
+      if (effectiveLap > prevLap) {
         telem.current_lap = effectiveLap;
         shouldBroadcast = true;
         this.log(`CHECKPOINT LAP ${effectiveLap}: Driver #${driverId} (cp=${checkpoints})`);
-        if (this.flags.checkered_flag) {
-          this.recordSprintFinish(driverId, telem);
+        if (this.flags.checkered_flag && prevLap > 0) {
+          this.recordSprintFinish(driverId, telem, now);
           this.log(`Driver #${driverId} FINISHED race.`);
         }
       }
 
-      if (totalLaps > 0 && checkpoints >= totalLaps * 4) {
-        if (this.flags.checkered_flag && !telem.is_finished) {
-          this.recordSprintFinish(driverId, telem);
-          this.log(`Driver #${driverId} FINISHED race (last checkpoint).`);
-        }
+      if (totalLaps > 0 && checkpoints >= totalLaps * 4 && this.flags.checkered_flag && !telem.is_finished) {
+        this.recordSprintFinish(driverId, telem, now);
+        this.log(`Driver #${driverId} FINISHED race (last checkpoint).`);
       }
     }
 
     if (this.drivers.has(driverId)) {
-      if (isEndurance && this.endurance.cars.size > 0) {
+      if (this.is_endurance && this.endurance.cars.size > 0) {
         let maxEnduranceLap = 0;
         for (const c of this.endurance.cars.values()) {
-          if (c.total_laps > maxEnduranceLap) {
-            maxEnduranceLap = c.total_laps;
-          }
+          if (c.total_laps > maxEnduranceLap) maxEnduranceLap = c.total_laps;
         }
         if (maxEnduranceLap > this.leader_lap) {
           this.leader_lap = maxEnduranceLap;
@@ -1246,11 +1144,11 @@ export class RaceControl {
 
       if (totalLaps > 0 && checkpoints >= totalLaps * 4) {
         if (!this.flags.checkered_flag) {
-          this.endRace();
+          this.endRace(now);
           shouldBroadcast = true;
         }
         if (telem && !telem.is_finished) {
-          this.recordSprintFinish(driverId, telem);
+          this.recordSprintFinish(driverId, telem, now);
           shouldBroadcast = true;
           this.log(`Driver #${driverId} FINISHED race.`);
         }
@@ -1262,12 +1160,7 @@ export class RaceControl {
 
   isDriverSafelyInPit(driverId: number): boolean {
     const telem = this.drivers_telemetry.get(driverId);
-    if (!telem) {
-      return true;
-    }
-    if (telem.in_pit) {
-      return true;
-    }
+    if (!telem || telem.in_pit) return true;
 
     if (telem.pos_x !== 0.0 || telem.pos_y !== 0.0) {
       const track = this.track_manager.getTrackDef();
@@ -1294,9 +1187,10 @@ export class RaceControl {
     scoreboard: ScoreboardEntryInput[],
     setTime: number | null = null,
     totalLaps = 0,
+    now?: number,
   ): boolean {
     let shouldBroadcast = false;
-    const tickNow = nowTimestamp();
+    const tickNow = now ?? nowTimestamp();
 
     let timeUpdated = false;
     if (setTime !== null && Number.isFinite(setTime) && setTime >= 0.0) {
@@ -1309,11 +1203,9 @@ export class RaceControl {
           shouldBroadcast = true;
         } else if (qResult.transition === "return_pit_expired") {
           this.log("RETURN TO PIT EXPIRED (server-side) — checking drivers not in pit");
-          const nowTs = nowTimestamp();
           for (const [did, dObj] of this.drivers.entries()) {
-            const inPit = this.isDriverSafelyInPit(did);
-            if (!inPit) {
-              this.penalty_manager.applyPenalty(dObj, "Failed to Return to Pit", 10, nowTs);
+            if (!this.isDriverSafelyInPit(did)) {
+              this.applyPenalty(did, "Failed to Return to Pit", 10);
               this.log(`PENALTY: #${dObj.number} ${dObj.name} — Not in pit after qualifying`);
             } else {
               this.log(`OK: #${dObj.number} ${dObj.name} — In pit ✓`);
@@ -1324,12 +1216,11 @@ export class RaceControl {
       }
     }
 
-    if (this.session_mode === "endurance") {
-      const enduranceTime = timeUpdated ? setTime : null;
+    if (this.is_endurance) {
       if (
         this.endurance.processScoreboardEntries(
           scoreboard,
-          enduranceTime,
+          timeUpdated ? setTime : null,
           this.track_manager,
           this.flags,
           tickNow,
@@ -1361,23 +1252,23 @@ export class RaceControl {
           }
         }
 
-        let driver = this.drivers.get(cNum);
-        if (!driver && car.active_driver) {
-          const drvNum = this.matchDriverByName(car.active_driver);
-          if (drvNum !== null) {
-            driver = this.drivers.get(drvNum);
-          }
-        }
+        const driver =
+          drvObj ??
+          (car.active_driver
+            ? this.drivers.get(this.matchDriverByName(car.active_driver) ?? -1)
+            : undefined);
         if (driver) {
           if (telem && driver.blue_flag !== telem.has_blue_flag) {
             driver.blue_flag = telem.has_blue_flag;
             shouldBroadcast = true;
           }
-          if (driver.total_penalty_seconds > 0 && car.penalty_seconds !== driver.total_penalty_seconds) {
-            car.penalty_seconds = Math.max(car.penalty_seconds, driver.total_penalty_seconds);
+          const syncedPenalty = Math.max(car.penalty_seconds, driver.total_penalty_seconds);
+          if (car.penalty_seconds !== syncedPenalty) {
+            car.penalty_seconds = syncedPenalty;
             shouldBroadcast = true;
-          } else if (car.penalty_seconds > 0 && driver.total_penalty_seconds !== car.penalty_seconds) {
-            driver.total_penalty_seconds = car.penalty_seconds;
+          }
+          if (driver.total_penalty_seconds !== syncedPenalty) {
+            driver.total_penalty_seconds = syncedPenalty;
             shouldBroadcast = true;
           }
         }
@@ -1390,23 +1281,13 @@ export class RaceControl {
       }
     }
 
-    if (totalLaps > 0 && this.session_mode !== "endurance") {
+    if (totalLaps > 0 && !this.is_endurance) {
       this.setCefTotalLaps(totalLaps);
-    } else if (this.session_mode === "endurance") {
+    } else if (this.is_endurance) {
       this.cef_total_laps = 0;
     }
 
-    const track = this.track_manager.getTrackDef();
-    const resolvedTotalLaps =
-      this.session_mode === "endurance"
-        ? 0
-        : this.cef_total_laps > 0
-          ? this.cef_total_laps
-          : track
-            ? track.total_laps
-            : 0;
-
-    const isEnduranceMode = this.session_mode === "endurance";
+    const resolvedTotalLaps = this.resolveTotalLaps(true);
 
     for (const entry of scoreboard) {
       const name = entry.name ?? "";
@@ -1431,27 +1312,28 @@ export class RaceControl {
         let assignedNum: number;
         if (explicitNum !== null && explicitNum > 0 && !this.drivers.has(explicitNum)) {
           assignedNum = explicitNum;
-        } else if (isEnduranceMode) {
+        } else if (this.is_endurance) {
           continue;
         } else {
           assignedNum = 1;
-          while (this.drivers.has(assignedNum)) {
-            assignedNum += 1;
-          }
+          while (this.drivers.has(assignedNum)) assignedNum += 1;
         }
 
-        const color = generateBrightColor();
-        const cleanName = name.trim() || `Driver #${assignedNum}`;
-        this.addDriver(assignedNum, cleanName, "Privateer", color, this.drivers.size + 1);
+        this.addDriver(
+          assignedNum,
+          name.trim() || `Driver #${assignedNum}`,
+          "Privateer",
+          generateBrightColor(),
+          this.drivers.size + 1,
+        );
         matchedId = assignedNum;
         shouldBroadcast = true;
       }
 
-      if (isEnduranceMode) {
+      if (this.is_endurance) {
         const endCar = this.endurance.cars.get(matchedId);
         if (
-          endCar &&
-          endCar.active_driver &&
+          endCar?.active_driver &&
           RaceControl.normalizeDriverName(name) !==
             RaceControl.normalizeDriverName(endCar.active_driver)
         ) {
@@ -1459,7 +1341,6 @@ export class RaceControl {
         }
       }
 
-      // Ensure DriverTelemetry exists BEFORE first-tick time_diff, finish, and checkpoint updates.
       let telem = this.drivers_telemetry.get(matchedId);
       if (!telem) {
         telem = new DriverTelemetry();
@@ -1469,18 +1350,17 @@ export class RaceControl {
       telem.time_diff = timeDiff;
 
       if (isFinEntry && !telem.is_finished) {
-        this.recordSprintFinish(matchedId, telem);
+        this.recordSprintFinish(matchedId, telem, tickNow);
         shouldBroadcast = true;
       }
 
       if (checkpoints > 0) {
-        if (this.updateDriverLapFromCheckpoint(matchedId, checkpoints)) {
+        if (this.updateDriverLapFromCheckpoint(matchedId, checkpoints, tickNow)) {
           shouldBroadcast = true;
         }
 
-        if (!isEnduranceMode) {
-          const driver = this.drivers.get(matchedId);
-          const driverName = driver ? driver.name : name;
+        if (!this.is_endurance) {
+          const driverName = this.drivers.get(matchedId)?.name ?? name;
           if (
             this.lap_timing.processLapTiming(
               matchedId,
@@ -1499,7 +1379,7 @@ export class RaceControl {
         }
       }
 
-      this.updateDriverPosition(matchedId, px, py, pz);
+      this.updateDriverPosition(matchedId, px, py, pz, tickNow);
     }
 
     if (this.monitorFlags()) {
@@ -1509,11 +1389,15 @@ export class RaceControl {
     return shouldBroadcast;
   }
 
-  updateDriverPosition(driverId: number, x: number, y: number, z: number): void {
+  updateDriverPosition(driverId: number, x: number, y: number, z: number, now?: number): void {
     let telem = this.drivers_telemetry.get(driverId);
     if (!telem) {
       telem = new DriverTelemetry();
       this.drivers_telemetry.set(driverId, telem);
+    }
+
+    if (x === 0 && y === 0) {
+      return;
     }
 
     telem.pos_x = x;
@@ -1535,34 +1419,33 @@ export class RaceControl {
         telem.d_race_m = telem.current_lap * track.total_length_m + telem.track_dist;
       }
 
-      const now = nowTimestamp();
-      const driver = this.drivers.get(driverId);
-      this.penalty_manager.checkPitSpeedLimit(driverId, driver, telem, now);
+      const ts = now ?? nowTimestamp();
+      this.penalty_manager.checkPitSpeedLimit(
+        driverId,
+        this.drivers.get(driverId),
+        telem,
+        ts,
+        (id, inf, sec) => this.applyPenalty(id, inf, sec),
+      );
     }
   }
 
   canTriggerAutoIncident(): boolean {
-    if (this.race_state !== RaceState.RACING && !this.flags.green) {
-      return false;
-    }
-    if (
+    if (this.race_state !== RaceState.RACING && !this.flags.green) return false;
+    return !(
       this.flags.red_flag ||
       this.flags.safety_car ||
       this.flags.formation_lap ||
       this.flags.checkered_flag
-    ) {
-      return false;
-    }
-    return true;
+    );
   }
 
-  processTelemetry(inputData: TelemetryInput): boolean {
+  processTelemetry(inputData: TelemetryInput, now?: number): boolean {
     let collisionSector: number | null = null;
     let engineOffSector: number | null = null;
     const driverId = inputData.driver_id;
     let flagChanged = false;
-    const now = nowTimestamp();
-
+    const ts = now ?? nowTimestamp();
     const isRegistered = this.drivers.has(driverId);
 
     let telem = this.drivers_telemetry.get(driverId);
@@ -1573,8 +1456,7 @@ export class RaceControl {
 
     const isFirstPacket =
       telem.last_telemetry_at === 0.0 ||
-      telem.health === 0.0 ||
-      now - telem.last_telemetry_at > config.TELEMETRY_IDLE_GAP_SECS;
+      ts - telem.last_telemetry_at > config.TELEMETRY_IDLE_GAP_SECS;
 
     const prevHealth = telem.health;
     const prevEngine = telem.engine;
@@ -1585,86 +1467,68 @@ export class RaceControl {
     telem.fuel = inputData.fuel;
     telem.rpm = inputData.rpm;
     telem.gear = inputData.gear;
-    telem.last_telemetry_at = now;
+    telem.last_telemetry_at = ts;
 
     if (isFirstPacket) {
       telem.prev_health = inputData.health;
       telem.prev_engine = inputData.engine;
       telem.engine_off_since = 0.0;
     } else {
-      telem.prev_health = prevHealth;
+      telem.prev_health = telem.health > prevHealth ? telem.health : prevHealth;
       telem.prev_engine = prevEngine;
 
       if (telem.engine) {
         telem.engine_off_since = 0.0;
       } else if (telem.engine_off_since === 0.0) {
-        telem.engine_off_since = now;
-      }
-
-      if (telem.health > prevHealth) {
-        telem.prev_health = telem.health;
+        telem.engine_off_since = ts;
       }
 
       if (isRegistered && this.canTriggerAutoIncident() && !telem.in_pit) {
-        if (prevHealth > 0.0 && telem.health > 0.0) {
-          if (prevHealth - telem.health >= config.COLLISION_HEALTH_DROP_THRESHOLD) {
-            collisionSector = telem.current_sector;
-          }
+        if (prevHealth > 0.0 && prevHealth - telem.health >= config.COLLISION_HEALTH_DROP_THRESHOLD) {
+          collisionSector = telem.current_sector;
         }
 
-        if (prevHealth > 0.0 && telem.health > 0.0 && !telem.engine) {
-          if (telem.speed_mps >= config.ENGINE_OFF_FAST_SPEED_MPS) {
-            engineOffSector = telem.current_sector;
-          } else if (now - telem.engine_off_since >= config.ENGINE_OFF_DEBOUNCE_SECS) {
+        if ((prevHealth > 0.0 || prevEngine) && !telem.engine) {
+          if (
+            telem.speed_mps >= config.ENGINE_OFF_FAST_SPEED_MPS ||
+            ts - telem.engine_off_since >= config.ENGINE_OFF_DEBOUNCE_SECS
+          ) {
             engineOffSector = telem.current_sector;
           }
         }
       }
     }
+
+    if (!isRegistered) return flagChanged;
 
     const prevPenalty = this.active_penalty;
-
-    if (isRegistered) {
-      const driver = this.drivers.get(driverId);
-      this.penalty_manager.checkJumpStart(
-        this.sequence_start_time,
-        this.flags.green,
-        driverId,
-        driver,
-        telem,
-        now,
-      );
-      if (this.active_penalty !== prevPenalty) {
-        flagChanged = true;
-      }
-    }
-
-    if (!isRegistered) {
-      return flagChanged;
-    }
-
     const driver = this.drivers.get(driverId);
-    const driverName = driver ? driver.name : `Driver #${driverId}`;
+    const applyCb = (id: number, inf: string, sec: number): void => this.applyPenalty(id, inf, sec);
 
+    this.penalty_manager.checkJumpStart(
+      this.sequence_start_time,
+      this.flags.green,
+      driverId,
+      driver,
+      telem,
+      ts,
+      applyCb,
+    );
+    this.penalty_manager.checkPitSpeedLimit(driverId, driver, telem, ts, applyCb);
+    if (this.active_penalty !== prevPenalty) {
+      flagChanged = true;
+    }
+
+    const driverName = driver ? driver.name : `Driver #${driverId}`;
     if (collisionSector !== null) {
       flagChanged =
-        this.flag_manager.applyAutoYellow(
-          collisionSector,
-          "collision",
-          driverId,
-          driverName,
-          now,
-        ) || flagChanged;
+        this.flag_manager.applyAutoYellow(collisionSector, "collision", driverId, driverName, ts) ||
+        flagChanged;
     }
     if (engineOffSector !== null) {
       flagChanged =
-        this.flag_manager.applyAutoYellow(
-          engineOffSector,
-          "engine_off",
-          driverId,
-          driverName,
-          now,
-        ) || flagChanged;
+        this.flag_manager.applyAutoYellow(engineOffSector, "engine_off", driverId, driverName, ts) ||
+        flagChanged;
     }
 
     return flagChanged;
@@ -1672,19 +1536,17 @@ export class RaceControl {
 
   private buildCarSnapshots(): Map<number, CarTrackSnapshot> {
     const snapshots = new Map<number, CarTrackSnapshot>();
-    if (this.session_mode === "endurance" && this.endurance.cars.size > 0) {
+    if (this.is_endurance && this.endurance.cars.size > 0) {
       for (const [cNum, car] of this.endurance.cars.entries()) {
         const telem = this.telemForCar(cNum, car.active_driver);
-        const speed = telem ? telem.speed_mps : car.current_speed_mps;
-        const engine = telem ? telem.engine : true;
         snapshots.set(cNum, {
           number: cNum,
           name: car.active_driver || car.team_name || `Car #${cNum}`,
           d_race_m: car.d_race_m,
           current_sector: car.current_sector,
           in_pit: car.in_pit,
-          speed_mps: speed,
-          engine,
+          speed_mps: telem ? telem.speed_mps : car.current_speed_mps,
+          engine: telem ? telem.engine : true,
           is_finished: car.is_finished,
         });
       }
@@ -1711,24 +1573,19 @@ export class RaceControl {
   }
 
   private syncGiveBackStates(now: number): void {
-    if (this.endurance.cars.size > 0) {
-      for (const [cNum, car] of this.endurance.cars.entries()) {
-        const [active, target, rem] = this.penalty_manager.getGiveBackStatus(cNum, now);
-        car.give_back_active = active;
-        car.give_back_target = target;
-        car.give_back_remaining_seconds = rem;
-      }
+    for (const [cNum, car] of this.endurance.cars.entries()) {
+      const [active, target, rem] = this.penalty_manager.getGiveBackStatus(cNum, now);
+      car.give_back_active = active;
+      car.give_back_target = target;
+      car.give_back_remaining_seconds = rem;
     }
 
     for (const [dId, driver] of this.drivers.entries()) {
-      let [active, target, rem] = this.penalty_manager.getGiveBackStatus(dId, now);
-      if (!active && this.endurance.cars.size > 0) {
-        const cMatch = this.endurance.matchCarByDriverName(driver.name);
-        if (cMatch !== null) {
-          [active, target, rem] = this.penalty_manager.getGiveBackStatus(cMatch, now);
-        }
-      }
-
+      const endCar =
+        this.is_endurance && this.endurance.cars.size > 0
+          ? this.resolveEnduranceCar(dId, driver.name)
+          : null;
+      const [active, target, rem] = this.resolveDriverGiveBack(dId, endCar, now);
       driver.give_back_warning = active;
       driver.give_back_target_number = target;
       driver.give_back_remaining_seconds = rem;
@@ -1746,16 +1603,13 @@ export class RaceControl {
 
   monitorFlags(): boolean {
     const now = nowTimestamp();
-    const enduranceClassMap =
-      this.session_mode === "endurance" ? this.getEnduranceClassMap() : null;
-
     const [flagChanged, penaltyExpired] = this.flag_manager.monitorFlags(
       now,
       this.penalty_manager.active_penalty_end_time,
       this.track_manager.getTrackDef(),
       this.drivers,
       this.drivers_telemetry,
-      enduranceClassMap,
+      this.is_endurance ? this.getEnduranceClassMap() : null,
     );
     let changed = flagChanged;
     if (penaltyExpired) {
@@ -1775,11 +1629,7 @@ export class RaceControl {
         this.applyPenalty(offenderNumber, infringement, seconds),
     );
     this.syncGiveBackStates(now);
-    if (overtakeChanged || giveBackChanged) {
-      changed = true;
-    }
-
-    if (this.syncEnduranceBlueFlags()) {
+    if (overtakeChanged || giveBackChanged || this.syncEnduranceBlueFlags()) {
       changed = true;
     }
 
@@ -1787,22 +1637,21 @@ export class RaceControl {
   }
 
   private syncEnduranceBlueFlags(): boolean {
-    if (this.endurance.cars.size === 0) return false;
+    if (!this.is_endurance || this.endurance.cars.size === 0) return false;
     let changed = false;
     for (const [cNum, car] of this.endurance.cars.entries()) {
       const telem = this.telemForCar(cNum, car.active_driver);
-      if (telem && car.has_blue_flag !== telem.has_blue_flag) {
+      if (!telem) continue;
+      if (car.has_blue_flag !== telem.has_blue_flag) {
         car.has_blue_flag = telem.has_blue_flag;
         changed = true;
       }
-      let driver = this.drivers.get(cNum);
-      if (!driver && car.active_driver) {
-        const drvNum = this.matchDriverByName(car.active_driver);
-        if (drvNum !== null) {
-          driver = this.drivers.get(drvNum);
-        }
-      }
-      if (driver && telem && driver.blue_flag !== telem.has_blue_flag) {
+      const driver =
+        this.drivers.get(cNum) ??
+        (car.active_driver
+          ? this.drivers.get(this.matchDriverByName(car.active_driver) ?? -1)
+          : undefined);
+      if (driver && driver.blue_flag !== telem.has_blue_flag) {
         driver.blue_flag = telem.has_blue_flag;
         changed = true;
       }
@@ -1811,9 +1660,7 @@ export class RaceControl {
   }
 
   private getEnduranceClassMap(): Map<number, string> | null {
-    if (this.endurance.cars.size === 0) {
-      return null;
-    }
+    if (this.endurance.cars.size === 0) return null;
     const sig = JSON.stringify([
       Array.from(this.endurance.cars.entries()).map(([n, c]) => [n, c.car_class, c.roster]),
       Array.from(this.drivers.entries()).map(([n, d]) => [n, d.name]),
@@ -1833,9 +1680,7 @@ export class RaceControl {
     for (const [dId, driver] of this.drivers.entries()) {
       if (!classMap.has(dId)) {
         const cls = rosterNorm.get(RaceControl.normalizeDriverName(driver.name));
-        if (cls !== undefined) {
-          classMap.set(dId, cls);
-        }
+        if (cls !== undefined) classMap.set(dId, cls);
       }
     }
     this.classMapCache = classMap;
@@ -1855,8 +1700,7 @@ export class RaceControl {
     const driver = this.drivers.get(number);
     if (driver) {
       driver.black_flag = active;
-      const status = active ? "DISQUALIFIED" : "CLEARED";
-      this.log(`BLACK FLAG ${status}: #${driver.number} ${driver.name}`);
+      this.log(`BLACK FLAG ${active ? "DISQUALIFIED" : "CLEARED"}: #${driver.number} ${driver.name}`);
     }
   }
 
@@ -1865,22 +1709,11 @@ export class RaceControl {
     if (driver) {
       this.penalty_manager.applyPenalty(driver, infringement, seconds, nowTimestamp());
     }
-    let targetCar = this.endurance.cars.get(number) ?? null;
-    if (!targetCar && driver) {
-      targetCar = this.endurance.getCarByDriver(driver.name);
-    }
-    if (!targetCar && driver) {
-      const cNumMatch = this.endurance.matchCarByDriverName(driver.name);
-      if (cNumMatch !== null) {
-        targetCar = this.endurance.cars.get(cNumMatch) ?? null;
-      }
-    }
+    const targetCar = this.is_endurance ? this.resolveEnduranceCar(number, driver?.name) : null;
     if (targetCar) {
       targetCar.penalty_seconds += seconds;
       const carDriver = this.drivers.get(targetCar.car_number);
-      if (carDriver) {
-        carDriver.total_penalty_seconds = targetCar.penalty_seconds;
-      }
+      if (carDriver) carDriver.total_penalty_seconds = targetCar.penalty_seconds;
       this.log(
         `PENALTY (Endurance): Car #${targetCar.car_number} - ${infringement} +${seconds}s (Total: ${targetCar.penalty_seconds}s)`,
       );
@@ -1896,32 +1729,22 @@ export class RaceControl {
     const snapshots = this.buildCarSnapshots();
     const mySnap = snapshots.get(number);
     if (mySnap) {
-      const yellowSectors = new Set<number>();
-      if (this.flags.sector_1) yellowSectors.add(1);
-      if (this.flags.sector_2) yellowSectors.add(2);
-      if (this.flags.sector_3) yellowSectors.add(3);
-      if (this.flags.yellow_flag && yellowSectors.size === 0) {
-        yellowSectors.add(1);
-        yellowSectors.add(2);
-        yellowSectors.add(3);
-      }
-
-      const candidates = Array.from(snapshots.values()).filter(
-        (c) =>
-          c.number !== number &&
-          c.d_race_m < mySnap.d_race_m &&
-          !c.in_pit &&
-          !c.is_finished &&
-          c.engine &&
-          c.speed_mps >= config.GIVE_BACK_VICTIM_SLOW_MPS &&
-          (yellowSectors.size === 0 ||
-            yellowSectors.has(c.current_sector) ||
-            yellowSectors.has(mySnap.current_sector)),
-      );
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => b.d_race_m - a.d_race_m);
-        targetNumber = candidates[0]!.number;
-      }
+      const yellowSectors = getYellowSectors(this.flags);
+      const candidates = Array.from(snapshots.values())
+        .filter(
+          (c) =>
+            c.number !== number &&
+            c.d_race_m < mySnap.d_race_m &&
+            !c.in_pit &&
+            !c.is_finished &&
+            c.engine &&
+            c.speed_mps >= config.GIVE_BACK_VICTIM_SLOW_MPS &&
+            (yellowSectors.size === 0 ||
+              yellowSectors.has(c.current_sector) ||
+              yellowSectors.has(mySnap.current_sector)),
+        )
+        .sort((a, b) => b.d_race_m - a.d_race_m);
+      targetNumber = candidates[0]?.number ?? null;
     }
 
     this.penalty_manager.setGiveBackWarning(driver, now, targetNumber);
@@ -1930,13 +1753,11 @@ export class RaceControl {
 
   convertGiveBackToPenalty(number: number): void {
     const driver = this.drivers.get(number);
-    if (driver) {
-      this.penalty_manager.convertGiveBackToPenalty(driver, nowTimestamp());
-      const targetCar =
-        this.endurance.cars.get(number) ?? this.endurance.getCarByDriver(driver.name);
-      if (targetCar) {
-        targetCar.penalty_seconds = driver.total_penalty_seconds;
-      }
+    if (!driver) return;
+    this.penalty_manager.convertGiveBackToPenalty(driver, nowTimestamp());
+    const targetCar = this.is_endurance ? this.resolveEnduranceCar(number, driver.name) : null;
+    if (targetCar) {
+      targetCar.penalty_seconds = driver.total_penalty_seconds;
     }
   }
 
@@ -1954,27 +1775,21 @@ export class RaceControl {
   }
 
   private telemForCar(carNumber: number, activeDriver: string | null): DriverTelemetry | null {
-    let telem = this.drivers_telemetry.get(carNumber) ?? null;
-    if (!telem && activeDriver) {
-      const alt = this.matchDriverByName(activeDriver);
-      if (alt !== null) {
-        telem = this.drivers_telemetry.get(alt) ?? null;
-      }
-    }
-    return telem;
+    const direct = this.drivers_telemetry.get(carNumber);
+    if (direct) return direct;
+    if (!activeDriver) return null;
+    const alt = this.matchDriverByName(activeDriver);
+    return alt !== null ? (this.drivers_telemetry.get(alt) ?? null) : null;
   }
 
   computePositions(): Map<number, number> {
+    const result = new Map<number, number>();
     if (this.is_endurance && this.endurance.cars.size > 0) {
-      const map = new Map<number, number>();
       for (const [n, c] of this.endurance.cars.entries()) {
-        map.set(n, c.overall_position);
+        result.set(n, c.overall_position);
       }
-      return map;
+      return result;
     }
-
-    const finishPos = new Map<number, number>();
-    this.finish_order.forEach((did, idx) => finishPos.set(did, idx));
 
     const entries = Array.from(this.drivers_telemetry.entries()).filter(([did]) =>
       this.drivers.has(did),
@@ -1988,51 +1803,31 @@ export class RaceControl {
         const bestA = ta && Number.isFinite(ta.best_lap) ? ta.best_lap : Number.POSITIVE_INFINITY;
         const bestB = tb && Number.isFinite(tb.best_lap) ? tb.best_lap : Number.POSITIVE_INFINITY;
         if (bestA !== bestB) return bestA - bestB;
-        const la =
-          ta && Number.isFinite(ta.best_lap) ? ta.last_lap_recorded_at : Number.POSITIVE_INFINITY;
-        const lb =
-          tb && Number.isFinite(tb.best_lap) ? tb.last_lap_recorded_at : Number.POSITIVE_INFINITY;
-        if (la !== lb) return la - lb;
-        return didA - didB;
+        const la = Number.isFinite(bestA) && ta ? ta.last_lap_recorded_at : Number.POSITIVE_INFINITY;
+        const lb = Number.isFinite(bestB) && tb ? tb.last_lap_recorded_at : Number.POSITIVE_INFINITY;
+        return la !== lb ? la - lb : didA - didB;
       });
-      const result = new Map<number, number>();
       ranked.forEach(([did], idx) => result.set(did, idx + 1));
       return result;
     }
 
+    const finishPos = new Map<number, number>();
+    this.finish_order.forEach((did, idx) => finishPos.set(did, idx));
     const hasDistance = entries.some(([, t]) => t.d_race_m > 0 || t.is_finished);
-    let ranked: Array<[number, DriverTelemetry]>;
+    const timing = this.lap_timing.getAllTimings();
 
-    if (hasDistance) {
-      ranked = [...entries].sort(([didA, ta], [didB, tb]) => {
-        if (ta.current_lap !== tb.current_lap) {
-          return tb.current_lap - ta.current_lap;
-        }
+    const ranked = [...entries].sort(([didA, ta], [didB, tb]) => {
+      if (ta.current_lap !== tb.current_lap) return tb.current_lap - ta.current_lap;
+      if (hasDistance) {
         const fa = ta.is_finished ? (finishPos.get(didA) ?? 999999) : 999999;
         const fb = tb.is_finished ? (finishPos.get(didB) ?? 999999) : 999999;
-        if (fa !== fb) {
-          return fa - fb;
-        }
-        const da = ta.is_finished ? 0.0 : ta.d_race_m;
-        const db = tb.is_finished ? 0.0 : tb.d_race_m;
-        return db - da;
-      });
-    } else {
-      const timing = this.lap_timing.getAllTimings();
-      ranked = [...entries].sort(([didA, ta], [didB, tb]) => {
-        if (ta.current_lap !== tb.current_lap) {
-          return tb.current_lap - ta.current_lap;
-        }
-        const cpA = timing.get(didA)?.last_cp ?? 0;
-        const cpB = timing.get(didB)?.last_cp ?? 0;
-        if (cpA !== cpB) {
-          return cpB - cpA;
-        }
-        return ta.time_diff - tb.time_diff;
-      });
-    }
+        return fa !== fb ? fa - fb : tb.d_race_m - ta.d_race_m;
+      }
+      const cpA = timing.get(didA)?.last_cp ?? 0;
+      const cpB = timing.get(didB)?.last_cp ?? 0;
+      return cpA !== cpB ? cpB - cpA : ta.time_diff - tb.time_diff;
+    });
 
-    const result = new Map<number, number>();
     ranked.forEach(([did], idx) => result.set(did, idx + 1));
     return result;
   }
@@ -2045,70 +1840,16 @@ export class RaceControl {
   ): Record<string, unknown> {
     const ts = now ?? nowTimestamp();
     const driver = this.drivers.get(driverNumber) ?? null;
-    let endCar = null;
-    if (this.is_endurance && this.endurance.cars.size > 0) {
-      endCar = this.endurance.cars.get(driverNumber) ?? null;
-      if (!endCar && driver) {
-        const cNum = this.endurance.matchCarByDriverName(driver.name);
-        if (cNum !== null) {
-          endCar = this.endurance.cars.get(cNum) ?? null;
-        }
-      }
-    }
-
+    const endCar =
+      this.is_endurance && this.endurance.cars.size > 0
+        ? this.resolveEnduranceCar(driverNumber, driver?.name)
+        : null;
     const telem = this.drivers_telemetry.get(driverNumber);
-
-    let pos = 0;
-    let lap = 0;
-    let gap = 0.0;
-    let totalLaps = 0;
-    let carNumber = driverNumber;
-    let carClass: string | null = null;
-    let classPos: number | null = null;
-    let classGap: number | null = null;
-    let classInterval: number | null = null;
-
     const view = this.lapView(driverNumber, ts);
-    const lastLap = view.last;
-    const bestLap = view.best;
-    const lapStart = view.lap_start;
-    const curLapT = view.current;
-    let lapSeq = view.lap_count;
+    const [gbActive, gbTarget, gbRem] = this.resolveDriverGiveBack(driverNumber, endCar, ts);
 
-    if (endCar) {
-      carNumber = endCar.car_number;
-      pos = endCar.overall_position;
-      lap = endCar.total_laps;
-      gap = endCar.gap_to_overall_leader;
-      if (endCar.is_finished) {
-        lapSeq = 0;
-      }
-      carClass = endCar.car_class;
-      classPos = endCar.class_position;
-      classGap = endCar.gap_to_class_leader;
-      classInterval = endCar.interval_in_class;
-    } else {
-      pos = positions.get(driverNumber) ?? 0;
-      if (telem) {
-        lap = telem.current_lap;
-        gap = telem.time_diff / 1000.0;
-      }
-      const track = this.track_manager.getTrackDef();
-      totalLaps = this.cef_total_laps > 0 ? this.cef_total_laps : track ? track.total_laps : 0;
-    }
-
-    const blue = Boolean(
-      (driver && driver.blue_flag) ||
-        (telem && telem.has_blue_flag) ||
-        (endCar && endCar.has_blue_flag),
-    );
-
-    let [gbActive, gbTarget, gbRem] = this.penalty_manager.getGiveBackStatus(driverNumber, ts);
-    if (!gbActive && endCar && endCar.car_number !== driverNumber) {
-      [gbActive, gbTarget, gbRem] = this.penalty_manager.getGiveBackStatus(endCar.car_number, ts);
-    }
-
-    const penalty = this.active_penalty;
+    const gap = endCar ? endCar.gap_to_overall_leader : telem ? telem.time_diff / 1000.0 : 0.0;
+    const blue = Boolean(driver?.blue_flag || telem?.has_blue_flag || endCar?.has_blue_flag);
     const resolvedBlackFlags =
       blackFlags ??
       Array.from(this.drivers.values())
@@ -2120,16 +1861,16 @@ export class RaceControl {
       driver:
         driver || endCar
           ? {
-              number: carNumber,
+              number: endCar ? endCar.car_number : driverNumber,
               name: endCar?.active_driver || driver?.name || "",
-              team: endCar ? endCar.team_name : driver ? driver.team : "",
-              color: endCar ? endCar.color : driver ? driver.color : "#E10600",
-              black_flag: Boolean(driver && driver.black_flag),
+              team: endCar ? endCar.team_name : (driver?.team ?? ""),
+              color: endCar ? endCar.color : (driver?.color ?? "#E10600"),
+              black_flag: Boolean(driver?.black_flag),
             }
           : null,
       flags: { ...this.flags },
       seq_start: this.sequence_start_time,
-      penalty: penalty ? { ...penalty } : null,
+      penalty: this.active_penalty ? { ...this.active_penalty } : null,
       yellow_alerts: [...this.yellow_alerts],
       black_flags: resolvedBlackFlags,
       blue_flag: blue,
@@ -2138,20 +1879,20 @@ export class RaceControl {
         target: gbTarget,
         remaining: gbActive ? Math.round(gbRem) : 0,
       },
-      pos,
-      lap,
-      total_laps: totalLaps,
+      pos: endCar ? endCar.overall_position : (positions.get(driverNumber) ?? 0),
+      lap: endCar ? endCar.total_laps : (telem?.current_lap ?? 0),
+      total_laps: endCar ? 0 : this.resolveTotalLaps(),
       leader_lap: this.leader_lap,
-      gap: Math.round(gap * 1000) / 1000,
-      car_class: carClass,
-      class_pos: classPos,
-      class_gap: classGap !== null ? Math.round(classGap * 1000) / 1000 : null,
-      class_interval: classInterval !== null ? Math.round(classInterval * 1000) / 1000 : null,
-      last_lap: lastLap ? Math.round(lastLap * 1000) / 1000 : 0.0,
-      best_lap: bestLap ? Math.round(bestLap * 1000) / 1000 : null,
-      lap_start: lapStart,
-      cur_lap_t: curLapT,
-      lap_seq: lapSeq,
+      gap: round3(gap),
+      car_class: endCar ? endCar.car_class : null,
+      class_pos: endCar ? endCar.class_position : null,
+      class_gap: endCar ? round3(endCar.gap_to_class_leader) : null,
+      class_interval: endCar ? round3(endCar.interval_in_class) : null,
+      last_lap: view.last ? round3(view.last) : 0.0,
+      best_lap: view.best ? round3(view.best) : null,
+      lap_start: view.lap_start,
+      cur_lap_t: view.current,
+      lap_seq: endCar?.is_finished ? 0 : view.lap_count,
       mode: this.session_mode,
     };
   }
@@ -2159,44 +1900,54 @@ export class RaceControl {
   buildLiveFrame(): Array<[number, number, number, number, number, number, number, number, number]> {
     const now = nowTimestamp();
     const rows: Array<[number, number, number, number, number, number, number, number, number]> = [];
-
+    const round1 = (n: number): number => Math.round(n * 10) / 10;
     const isFresh = (t: DriverTelemetry | null | undefined): t is DriverTelemetry =>
       Boolean(t && t.last_telemetry_at > 0 && now - t.last_telemetry_at < 2.5);
 
+    const pushRow = (
+      id: number,
+      x: number,
+      y: number,
+      dRace: number,
+      speed: number,
+      inPit: boolean,
+      sector: number,
+      t: DriverTelemetry | null | undefined,
+    ): void => {
+      if (x === 0.0 && y === 0.0) return;
+      const live = isFresh(t);
+      rows.push([
+        id,
+        round1(x),
+        round1(y),
+        round1(dRace),
+        round1(live ? t.speed_mps : speed),
+        live ? round3(t.rpm) : -1,
+        live ? t.gear : -99,
+        inPit ? 1 : 0,
+        sector,
+      ]);
+    };
+
     if (this.is_endurance && this.endurance.cars.size > 0) {
       for (const [cNum, car] of this.endurance.cars.entries()) {
-        if (car.pos_x === 0.0 && car.pos_y === 0.0) continue;
-        const t = this.telemForCar(cNum, car.active_driver);
-        const live = isFresh(t);
-        rows.push([
+        pushRow(
           cNum,
-          Math.round(car.pos_x * 10) / 10,
-          Math.round(car.pos_y * 10) / 10,
-          Math.round(car.d_race_m * 10) / 10,
-          Math.round((live ? t.speed_mps : car.current_speed_mps) * 10) / 10,
-          live ? Math.round(t.rpm * 1000) / 1000 : -1,
-          live ? t.gear : -99,
-          car.in_pit ? 1 : 0,
+          car.pos_x,
+          car.pos_y,
+          car.d_race_m,
+          car.current_speed_mps,
+          car.in_pit,
           car.current_sector,
-        ]);
+          this.telemForCar(cNum, car.active_driver),
+        );
       }
       return rows;
     }
 
     for (const [did, t] of this.drivers_telemetry.entries()) {
-      if (!this.drivers.has(did) || (t.pos_x === 0.0 && t.pos_y === 0.0)) continue;
-      const live = isFresh(t);
-      rows.push([
-        did,
-        Math.round(t.pos_x * 10) / 10,
-        Math.round(t.pos_y * 10) / 10,
-        Math.round(t.d_race_m * 10) / 10,
-        Math.round(t.speed_mps * 10) / 10,
-        live ? Math.round(t.rpm * 1000) / 1000 : -1,
-        live ? t.gear : -99,
-        t.in_pit ? 1 : 0,
-        t.current_sector,
-      ]);
+      if (!this.drivers.has(did)) continue;
+      pushRow(did, t.pos_x, t.pos_y, t.d_race_m, t.speed_mps, t.in_pit, t.current_sector, t);
     }
     return rows;
   }

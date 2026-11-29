@@ -235,9 +235,10 @@ export function registerRoutes(app: Express): void {
 
   // ─── Static & CDN Asset Serving ─────────────────────────────────────
   const frontendAssetsDir = path.resolve("frontend/dist/assets");
+  const frontendAssetsStatic = express.static(frontendAssetsDir);
   app.use("/assets", (req, res, next) => {
     if (fs.existsSync(frontendAssetsDir)) {
-      express.static(frontendAssetsDir)(req, res, next);
+      frontendAssetsStatic(req, res, next);
       return;
     }
     next();

@@ -22,8 +22,7 @@ const BRIGHT_COLORS = [
 ] as const;
 
 export function generateBrightColor(): string {
-  const idx = crypto.randomInt(0, BRIGHT_COLORS.length);
-  return BRIGHT_COLORS[idx] ?? "#E10600";
+  return BRIGHT_COLORS[crypto.randomInt(0, BRIGHT_COLORS.length)] ?? "#E10600";
 }
 
 export interface DbUser {
@@ -37,15 +36,7 @@ export interface DbUser {
   role: string;
 }
 
-export interface DbUserSafe {
-  id: number;
-  username: string;
-  driver_name: string;
-  driver_number: number;
-  team: string;
-  color: string;
-  role: string;
-}
+export type DbUserSafe = Omit<DbUser, "password_hash">;
 
 export function userToSafeDict(user: DbUser): DbUserSafe {
   return {
@@ -94,11 +85,11 @@ export function enduranceCarToDict(car: DbEnduranceCar): DbEnduranceCarPayload {
     [car.driver_1, car.driver_1_photo],
     [car.driver_2, car.driver_2_photo],
     [car.driver_3, car.driver_3_photo],
-  ];
+  ].filter(([d]) => Boolean(d)) as Array<[string, string]>;
   return {
     ...car,
-    drivers: pairs.filter(([d]) => Boolean(d)).map(([d]) => d),
-    driver_photos: pairs.filter(([d]) => Boolean(d)).map(([, p]) => p),
+    drivers: pairs.map(([d]) => d),
+    driver_photos: pairs.map(([, p]) => p),
   };
 }
 
@@ -165,6 +156,10 @@ interface RawSponsorRow {
   is_active: number;
 }
 
+function isGoldSender(sender: string): boolean {
+  return sender.startsWith("[Admin]") || sender.startsWith("🏁") || sender.startsWith("⚠️");
+}
+
 export class Database {
   private readonly dbPath: string;
   private db: BetterSqlite3.Database | null = null;
@@ -186,9 +181,7 @@ export class Database {
   }
 
   private get conn(): BetterSqlite3.Database {
-    if (!this.db) {
-      throw new Error("Database not connected");
-    }
+    if (!this.db) throw new Error("Database not connected");
     return this.db;
   }
 
@@ -301,13 +294,12 @@ export class Database {
 
     if (!adminRow) {
       const defaultPw = process.env.ADMIN_DEFAULT_PASSWORD?.trim() || "admin";
-      const pwHash = hashPassword(defaultPw);
       this.conn
         .prepare(
           `INSERT INTO users (username, password_hash, driver_name, driver_number, team, color, role)
            VALUES ('admin', ?, '', 0, '', '', 'admin')`,
         )
-        .run(pwHash);
+        .run(hashPassword(defaultPw));
       console.log("[DB] Admin user seeded (change default password!)");
     }
 
@@ -320,6 +312,34 @@ export class Database {
     } catch {
       // Column already exists
     }
+  }
+
+  private runDynamicUpdate(
+    table: "endurance_cars" | "teams" | "sponsors",
+    keyCol: "car_number" | "id",
+    keyVal: number,
+    fields: Array<[string, unknown]>,
+  ): boolean {
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    for (const [col, val] of fields) {
+      if (val !== undefined) {
+        sets.push(`${col} = ?`);
+        params.push(val);
+      }
+    }
+    if (sets.length === 0) {
+      return (
+        this.conn.prepare(`SELECT 1 FROM ${table} WHERE ${keyCol} = ? LIMIT 1`).get(keyVal) !==
+        undefined
+      );
+    }
+    params.push(keyVal);
+    return (
+      this.conn
+        .prepare(`UPDATE ${table} SET ${sets.join(", ")} WHERE ${keyCol} = ?`)
+        .run(...params).changes > 0
+    );
   }
 
   // ─── Users ──────────────────────────────────────────────────────────
@@ -359,19 +379,17 @@ export class Database {
     team: string,
     color: string,
   ): number {
-    const pwHash = hashPassword(password);
     const info = this.conn
       .prepare(
         `INSERT INTO users (username, password_hash, driver_name, driver_number, team, color, role)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(username, pwHash, driverName, driverNumber, team, color, role);
+      .run(username, hashPassword(password), driverName, driverNumber, team, color, role);
     return Number(info.lastInsertRowid) || 0;
   }
 
   deleteUser(userId: number): boolean {
-    const info = this.conn.prepare("DELETE FROM users WHERE id = ?").run(userId);
-    return info.changes > 0;
+    return this.conn.prepare("DELETE FROM users WHERE id = ?").run(userId).changes > 0;
   }
 
   verifyUserPassword(user: DbUser, password: string): boolean {
@@ -389,8 +407,7 @@ export class Database {
   }
 
   clearDrivers(): number {
-    const info = this.conn.prepare("DELETE FROM drivers").run();
-    return info.changes;
+    return this.conn.prepare("DELETE FROM drivers").run().changes;
   }
 
   insertOrUpdateDriver(
@@ -401,7 +418,7 @@ export class Database {
     gridPosition = 0,
     photoUrl = "",
   ): number {
-    const info = this.conn
+    const row = this.conn
       .prepare(
         `INSERT INTO drivers (grid_position, number, name, team, color, photo_url)
          VALUES (?, ?, ?, ?, ?, ?)
@@ -410,22 +427,33 @@ export class Database {
            team=excluded.team,
            color=excluded.color,
            photo_url=excluded.photo_url,
-           grid_position=excluded.grid_position`,
+           grid_position=excluded.grid_position
+         RETURNING id`,
       )
-      .run(gridPosition, number, name, team, color, photoUrl);
-
-    if (info.lastInsertRowid) {
-      return Number(info.lastInsertRowid);
-    }
-    const row = this.conn
-      .prepare("SELECT id FROM drivers WHERE number = ?")
-      .get(number) as { id: number } | undefined;
+      .get(gridPosition, number, name, team, color, photoUrl) as { id: number } | undefined;
     return row ? row.id : 0;
   }
 
+  renumberDriver(
+    oldNumber: number,
+    newNumber: number,
+    name: string,
+    team: string,
+    color: string,
+    gridPosition: number,
+    photoUrl: string,
+  ): number {
+    const tx = this.conn.transaction((): number => {
+      if (oldNumber !== newNumber) {
+        this.conn.prepare("DELETE FROM drivers WHERE number = ?").run(oldNumber);
+      }
+      return this.insertOrUpdateDriver(newNumber, name, team, color, gridPosition, photoUrl);
+    });
+    return tx();
+  }
+
   deleteDriverByNumber(number: number): boolean {
-    const info = this.conn.prepare("DELETE FROM drivers WHERE number = ?").run(number);
-    return info.changes > 0;
+    return this.conn.prepare("DELETE FROM drivers WHERE number = ?").run(number).changes > 0;
   }
 
   // ─── Spectators ─────────────────────────────────────────────────────
@@ -437,7 +465,8 @@ export class Database {
   }
 
   createSpectator(token = "", name = ""): SpectatorRecord {
-    const tokenClean = token.trim() || `SAMC-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+    const tokenClean =
+      token.trim() || `SAMC-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
     const color = generateBrightColor();
     const nameClean = name.trim();
     const info = this.conn
@@ -463,27 +492,21 @@ export class Database {
       const created: SpectatorRecord[] = [];
       for (let i = 0; i < n; i++) {
         const color = generateBrightColor();
-        let inserted: SpectatorRecord | null = null;
         for (let attempt = 0; attempt < 5; attempt++) {
           const token = `${pfx}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
           try {
             const info = insertStmt.run("", token, color);
-            inserted = {
+            created.push({
               id: Number(info.lastInsertRowid) || 0,
               name: "",
               token,
               is_active: 1,
               color,
-            };
+            });
             break;
           } catch (err) {
-            if (attempt === 4) {
-              throw err;
-            }
+            if (attempt === 4) throw err;
           }
-        }
-        if (inserted) {
-          created.push(inserted);
         }
       }
       return created;
@@ -493,40 +516,35 @@ export class Database {
   }
 
   deleteSpectator(spectatorId: number): boolean {
-    const info = this.conn.prepare("DELETE FROM spectators WHERE id = ?").run(spectatorId);
-    return info.changes > 0;
+    return this.conn.prepare("DELETE FROM spectators WHERE id = ?").run(spectatorId).changes > 0;
   }
 
   validateSpectator(name: string, token: string): boolean {
     const clean = token.trim();
-    if (!clean) {
-      return false;
-    }
+    if (!clean) return false;
     const cleanName = name.trim();
     if (cleanName) {
-      const info = this.conn
-        .prepare("UPDATE spectators SET name = ? WHERE token = ? AND is_active = 1")
-        .run(cleanName, clean);
-      return info.changes > 0;
+      return (
+        this.conn
+          .prepare("UPDATE spectators SET name = ? WHERE token = ? AND is_active = 1")
+          .run(cleanName, clean).changes > 0
+      );
     }
-    const row = this.conn
-      .prepare("SELECT 1 FROM spectators WHERE token = ? AND is_active = 1 LIMIT 1")
-      .get(clean);
-    return row !== undefined;
+    return (
+      this.conn
+        .prepare("SELECT 1 FROM spectators WHERE token = ? AND is_active = 1 LIMIT 1")
+        .get(clean) !== undefined
+    );
   }
 
   // ─── Chats ──────────────────────────────────────────────────────────
 
   getSenderColor(sender: string): string {
-    if (sender.startsWith("[Admin]") || sender.startsWith("🏁") || sender.startsWith("⚠️")) {
-      return "#FFD700";
-    }
+    if (isGoldSender(sender)) return "#FFD700";
     const spec = this.conn
       .prepare("SELECT color FROM spectators WHERE name = ? LIMIT 1")
       .get(sender) as { color: string } | undefined;
-    if (spec) {
-      return spec.color;
-    }
+    if (spec) return spec.color;
     const drv = this.conn
       .prepare("SELECT color FROM drivers WHERE name = ? LIMIT 1")
       .get(sender) as { color: string } | undefined;
@@ -548,45 +566,38 @@ export class Database {
            c.sender,
            c.message,
            c.timestamp,
-           COALESCE(s.color, d.color, '#FFFFFF') as color
+           COALESCE(
+             (SELECT s.color FROM spectators s WHERE s.name = c.sender LIMIT 1),
+             (SELECT d.color FROM drivers d WHERE d.name = c.sender LIMIT 1),
+             '#FFFFFF'
+           ) as color
          FROM chats c
-         LEFT JOIN spectators s ON s.name = c.sender
-         LEFT JOIN drivers d ON d.name = c.sender
          ORDER BY c.id DESC
          LIMIT ?`,
       )
       .all(limit) as ChatRecord[];
 
-    const results = rows.map((r) => {
-      let color = r.color;
-      if (r.sender.startsWith("[Admin]") || r.sender.startsWith("🏁") || r.sender.startsWith("⚠️")) {
-        color = "#FFD700";
-      }
-      return {
+    return rows
+      .map((r) => ({
         id: r.id,
         sender: r.sender,
         message: r.message,
         timestamp: r.timestamp,
-        color,
-      };
-    });
-    results.reverse();
-    return results;
+        color: isGoldSender(r.sender) ? "#FFD700" : r.color,
+      }))
+      .reverse();
   }
 
   deleteChatMessage(chatId: number): boolean {
-    const info = this.conn.prepare("DELETE FROM chats WHERE id = ?").run(chatId);
-    return info.changes > 0;
+    return this.conn.prepare("DELETE FROM chats WHERE id = ?").run(chatId).changes > 0;
   }
 
   clearAllChats(): number {
-    const info = this.conn.prepare("DELETE FROM chats").run();
-    return info.changes;
+    return this.conn.prepare("DELETE FROM chats").run().changes;
   }
 
   clearUserChats(sender: string): number {
-    const info = this.conn.prepare("DELETE FROM chats WHERE sender = ?").run(sender);
-    return info.changes;
+    return this.conn.prepare("DELETE FROM chats WHERE sender = ?").run(sender).changes;
   }
 
   // ─── Endurance Cars ─────────────────────────────────────────────────
@@ -625,7 +636,7 @@ export class Database {
     driver_2_photo?: string;
     driver_3_photo?: string;
   }): number {
-    const info = this.conn
+    const row = this.conn
       .prepare(
         `INSERT INTO endurance_cars (
            car_number, team_name, car_class, color,
@@ -643,9 +654,10 @@ export class Database {
            driver_1_photo=excluded.driver_1_photo,
            driver_2_photo=excluded.driver_2_photo,
            driver_3_photo=excluded.driver_3_photo,
-           grid_position=excluded.grid_position`,
+           grid_position=excluded.grid_position
+         RETURNING id`,
       )
-      .run(
+      .get(
         params.car_number,
         params.team_name,
         params.car_class,
@@ -657,8 +669,8 @@ export class Database {
         params.driver_2_photo ?? "",
         params.driver_3_photo ?? "",
         params.grid_position ?? 0,
-      );
-    return Number(info.lastInsertRowid) || 0;
+      ) as { id: number } | undefined;
+    return row ? row.id : 0;
   }
 
   updateEnduranceCar(
@@ -676,51 +688,29 @@ export class Database {
       driver_3_photo?: string;
     },
   ): boolean {
-    const sets: string[] = [];
-    const params: unknown[] = [];
-
-    const addField = (col: string, val: unknown): void => {
-      if (val !== undefined) {
-        sets.push(`${col} = ?`);
-        params.push(val);
-      }
-    };
-
-    addField("team_name", updates.team_name);
-    addField("car_class", updates.car_class);
-    addField("color", updates.color);
-    addField("driver_1", updates.driver_1);
-    addField("driver_2", updates.driver_2);
-    addField("driver_3", updates.driver_3);
-    addField("driver_1_photo", updates.driver_1_photo);
-    addField("driver_2_photo", updates.driver_2_photo);
-    addField("driver_3_photo", updates.driver_3_photo);
-    addField("grid_position", updates.grid_position);
-
-    if (sets.length === 0) {
-      const exists = this.conn
-        .prepare("SELECT 1 FROM endurance_cars WHERE car_number = ? LIMIT 1")
-        .get(carNumber);
-      return exists !== undefined;
-    }
-
-    params.push(carNumber);
-    const info = this.conn
-      .prepare(`UPDATE endurance_cars SET ${sets.join(", ")} WHERE car_number = ?`)
-      .run(...params);
-    return info.changes > 0;
+    return this.runDynamicUpdate("endurance_cars", "car_number", carNumber, [
+      ["team_name", updates.team_name],
+      ["car_class", updates.car_class],
+      ["color", updates.color],
+      ["driver_1", updates.driver_1],
+      ["driver_2", updates.driver_2],
+      ["driver_3", updates.driver_3],
+      ["driver_1_photo", updates.driver_1_photo],
+      ["driver_2_photo", updates.driver_2_photo],
+      ["driver_3_photo", updates.driver_3_photo],
+      ["grid_position", updates.grid_position],
+    ]);
   }
 
   deleteEnduranceCar(carNumber: number): boolean {
-    const info = this.conn
-      .prepare("DELETE FROM endurance_cars WHERE car_number = ?")
-      .run(carNumber);
-    return info.changes > 0;
+    return (
+      this.conn.prepare("DELETE FROM endurance_cars WHERE car_number = ?").run(carNumber).changes >
+      0
+    );
   }
 
   clearEnduranceCars(): number {
-    const info = this.conn.prepare("DELETE FROM endurance_cars").run();
-    return info.changes;
+    return this.conn.prepare("DELETE FROM endurance_cars").run().changes;
   }
 
   // ─── Teams ──────────────────────────────────────────────────────────
@@ -730,10 +720,9 @@ export class Database {
     color = "#E10600",
     logoUrl = "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/logo_samc.png",
   ): number {
-    const now = Date.now() / 1000;
     const info = this.conn
       .prepare("INSERT INTO teams (name, color, logo_url, created_at) VALUES (?, ?, ?, ?)")
-      .run(name.trim(), color.trim(), logoUrl.trim(), now);
+      .run(name.trim(), color.trim(), logoUrl.trim(), Date.now() / 1000);
     return Number(info.lastInsertRowid) || 0;
   }
 
@@ -763,76 +752,81 @@ export class Database {
     teamId: number,
     updates: { name?: string; color?: string; logo_url?: string },
   ): boolean {
-    const sets: string[] = [];
-    const params: unknown[] = [];
-
-    if (updates.name !== undefined) {
-      sets.push("name = ?");
-      params.push(updates.name.trim());
-    }
-    if (updates.color !== undefined) {
-      sets.push("color = ?");
-      params.push(updates.color.trim());
-    }
-    if (updates.logo_url !== undefined) {
-      sets.push("logo_url = ?");
-      params.push(updates.logo_url.trim());
-    }
-
-    if (sets.length === 0) {
-      const exists = this.conn.prepare("SELECT 1 FROM teams WHERE id = ? LIMIT 1").get(teamId);
-      return exists !== undefined;
-    }
-
-    params.push(teamId);
-    const info = this.conn
-      .prepare(`UPDATE teams SET ${sets.join(", ")} WHERE id = ?`)
-      .run(...params);
-    return info.changes > 0;
+    return this.runDynamicUpdate("teams", "id", teamId, [
+      ["name", updates.name?.trim()],
+      ["color", updates.color?.trim()],
+      ["logo_url", updates.logo_url?.trim()],
+    ]);
   }
 
-  renameTeamReferences(oldName: string, newName: string): void {
+  syncTeamReferences(oldName: string, newName: string, newColor?: string): void {
     const oldClean = oldName.trim();
     const oldLower = oldClean.toLowerCase();
-    const newClean = newName.trim();
-    if (!oldLower || oldClean === newClean) {
-      return;
-    }
+    const newClean = newName.trim() || oldClean;
+    const renamed = Boolean(oldLower && oldClean !== newClean);
+    const hasColor = Boolean(newColor && newColor.trim());
+    if (!oldLower || (!renamed && !hasColor)) return;
 
     const tx = this.conn.transaction(() => {
-      const allDrivers = this.getAllDrivers();
-      const updateDriverStmt = this.conn.prepare("UPDATE drivers SET team = ? WHERE id = ?");
-      for (const drv of allDrivers) {
+      const updateBoth = this.conn.prepare("UPDATE drivers SET team = ?, color = ? WHERE id = ?");
+      const updateTeamOnly = this.conn.prepare("UPDATE drivers SET team = ? WHERE id = ?");
+      const updateColorOnly = this.conn.prepare("UPDATE drivers SET color = ? WHERE id = ?");
+
+      for (const drv of this.getAllDrivers()) {
         const current = drv.team.trim();
         const lower = current.toLowerCase();
-        if (lower === oldLower) {
-          updateDriverStmt.run(newClean, drv.id);
-        } else if (lower.startsWith(`${oldLower} [`)) {
-          const suffix = current.slice(oldClean.length);
-          updateDriverStmt.run(`${newClean}${suffix}`, drv.id);
+        const isExact = lower === oldLower;
+        const isPrefixed = lower.startsWith(`${oldLower} [`);
+        if (!isExact && !isPrefixed) continue;
+
+        const nextTeam = isExact ? newClean : `${newClean}${current.slice(oldClean.length)}`;
+        if (renamed && hasColor) {
+          updateBoth.run(nextTeam, newColor!.trim(), drv.id);
+        } else if (renamed) {
+          updateTeamOnly.run(nextTeam, drv.id);
+        } else if (hasColor) {
+          updateColorOnly.run(newColor!.trim(), drv.id);
         }
       }
 
-      this.conn
-        .prepare("UPDATE endurance_cars SET team_name = ? WHERE LOWER(TRIM(team_name)) = ?")
-        .run(newClean, oldLower);
+      if (renamed && hasColor) {
+        this.conn
+          .prepare(
+            "UPDATE endurance_cars SET team_name = ?, color = ? WHERE LOWER(TRIM(team_name)) = ?",
+          )
+          .run(newClean, newColor!.trim(), oldLower);
+      } else if (renamed) {
+        this.conn
+          .prepare("UPDATE endurance_cars SET team_name = ? WHERE LOWER(TRIM(team_name)) = ?")
+          .run(newClean, oldLower);
+      } else if (hasColor) {
+        this.conn
+          .prepare("UPDATE endurance_cars SET color = ? WHERE LOWER(TRIM(team_name)) = ?")
+          .run(newColor!.trim(), oldLower);
+      }
     });
 
     tx();
   }
 
+  renameTeamReferences(oldName: string, newName: string): void {
+    this.syncTeamReferences(oldName, newName);
+  }
+
   deleteTeam(teamId: number): boolean {
-    const info = this.conn.prepare("DELETE FROM teams WHERE id = ?").run(teamId);
-    return info.changes > 0;
+    return this.conn.prepare("DELETE FROM teams WHERE id = ?").run(teamId).changes > 0;
   }
 
   countDriversAndCarsByTeam(teamName: string): [number, number] {
     const tClean = teamName.trim().toLowerCase();
+    const prefix = `${tClean} [`;
     const rowD = this.conn
       .prepare(
-        "SELECT COUNT(*) as cnt FROM drivers WHERE LOWER(TRIM(team)) = ? OR LOWER(TRIM(team)) LIKE ?",
+        `SELECT COUNT(*) as cnt FROM drivers
+         WHERE LOWER(TRIM(team)) = ?
+            OR SUBSTR(LOWER(TRIM(team)), 1, ?) = ?`,
       )
-      .get(tClean, `${tClean} [%`) as { cnt: number } | undefined;
+      .get(tClean, prefix.length, prefix) as { cnt: number } | undefined;
     const rowC = this.conn
       .prepare("SELECT COUNT(*) as cnt FROM endurance_cars WHERE LOWER(TRIM(team_name)) = ?")
       .get(tClean) as { cnt: number } | undefined;
@@ -919,54 +913,18 @@ export class Database {
       is_active?: boolean;
     },
   ): boolean {
-    const sets: string[] = [];
-    const params: unknown[] = [];
-
-    if (updates.name !== undefined) {
-      sets.push("name = ?");
-      params.push(updates.name.trim());
-    }
-    if (updates.logo_url !== undefined) {
-      sets.push("logo_url = ?");
-      params.push(updates.logo_url.trim());
-    }
-    if (updates.aspect_ratio !== undefined) {
-      sets.push("aspect_ratio = ?");
-      params.push(updates.aspect_ratio.trim());
-    }
-    if (updates.headline !== undefined) {
-      sets.push("headline = ?");
-      params.push(updates.headline.trim());
-    }
-    if (updates.subtitle !== undefined) {
-      sets.push("subtitle = ?");
-      params.push(updates.subtitle.trim());
-    }
-    if (updates.display_order !== undefined) {
-      sets.push("display_order = ?");
-      params.push(Math.trunc(updates.display_order));
-    }
-    if (updates.is_active !== undefined) {
-      sets.push("is_active = ?");
-      params.push(updates.is_active ? 1 : 0);
-    }
-
-    if (sets.length === 0) {
-      const exists = this.conn
-        .prepare("SELECT 1 FROM sponsors WHERE id = ? LIMIT 1")
-        .get(sponsorId);
-      return exists !== undefined;
-    }
-
-    params.push(sponsorId);
-    const info = this.conn
-      .prepare(`UPDATE sponsors SET ${sets.join(", ")} WHERE id = ?`)
-      .run(...params);
-    return info.changes > 0;
+    return this.runDynamicUpdate("sponsors", "id", sponsorId, [
+      ["name", updates.name?.trim()],
+      ["logo_url", updates.logo_url?.trim()],
+      ["aspect_ratio", updates.aspect_ratio?.trim()],
+      ["headline", updates.headline?.trim()],
+      ["subtitle", updates.subtitle?.trim()],
+      ["display_order", updates.display_order !== undefined ? Math.trunc(updates.display_order) : undefined],
+      ["is_active", updates.is_active !== undefined ? (updates.is_active ? 1 : 0) : undefined],
+    ]);
   }
 
   deleteSponsor(sponsorId: number): boolean {
-    const info = this.conn.prepare("DELETE FROM sponsors WHERE id = ?").run(sponsorId);
-    return info.changes > 0;
+    return this.conn.prepare("DELETE FROM sponsors WHERE id = ?").run(sponsorId).changes > 0;
   }
 }

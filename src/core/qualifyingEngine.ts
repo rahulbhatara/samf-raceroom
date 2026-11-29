@@ -20,6 +20,7 @@ export class QualifyingEngine {
   return_pit_start_time = 0.0;
   display_time = 0.0;
   active = false;
+  private hasStarted = false;
 
   activate(): void {
     if (!this.active) {
@@ -27,23 +28,23 @@ export class QualifyingEngine {
       this.phase = QualifyingPhase.SESSION;
       this.return_pit_start_time = 0.0;
       this.display_time = 0.0;
+      this.hasStarted = false;
     }
   }
 
   processTimer(cefSeconds: number): QualifyingTimerResult {
     if (!this.active) {
-      return {
-        display_time: 0.0,
-        phase: QualifyingPhase.SESSION,
-        transition: null,
-      };
+      return { display_time: 0.0, phase: QualifyingPhase.SESSION, transition: null };
     }
 
     if (this.phase === QualifyingPhase.SESSION) {
       const displayTime = Math.max(0.0, cefSeconds - this.BUFFER_SECONDS);
       this.display_time = displayTime;
+      if (displayTime > 0) {
+        this.hasStarted = true;
+      }
 
-      if (displayTime <= 0 && cefSeconds > 0) {
+      if (displayTime <= 0 && (cefSeconds > 0 || this.hasStarted)) {
         this.phase = QualifyingPhase.RETURN_TO_PIT;
         this.return_pit_start_time = cefSeconds;
         this.display_time = this.RETURN_PIT_SECS;
@@ -54,41 +55,28 @@ export class QualifyingEngine {
         };
       }
 
-      return {
-        display_time: displayTime,
-        phase: QualifyingPhase.SESSION,
-        transition: null,
-      };
+      return { display_time: displayTime, phase: QualifyingPhase.SESSION, transition: null };
     }
 
     if (this.phase === QualifyingPhase.RETURN_TO_PIT) {
-      const elapsed = this.return_pit_start_time - cefSeconds;
+      if (this.return_pit_start_time <= 0.0 && cefSeconds > 0.0) {
+        this.return_pit_start_time = cefSeconds;
+      }
+      const elapsed = Math.max(0.0, this.return_pit_start_time - cefSeconds);
       const remaining = Math.max(0.0, this.RETURN_PIT_SECS - elapsed);
       this.display_time = remaining;
 
       if (remaining <= 0) {
         this.phase = QualifyingPhase.ENDED;
         this.display_time = 0.0;
-        return {
-          display_time: 0.0,
-          phase: QualifyingPhase.ENDED,
-          transition: "return_pit_expired",
-        };
+        return { display_time: 0.0, phase: QualifyingPhase.ENDED, transition: "return_pit_expired" };
       }
 
-      return {
-        display_time: remaining,
-        phase: QualifyingPhase.RETURN_TO_PIT,
-        transition: null,
-      };
+      return { display_time: remaining, phase: QualifyingPhase.RETURN_TO_PIT, transition: null };
     }
 
     this.display_time = 0.0;
-    return {
-      display_time: 0.0,
-      phase: QualifyingPhase.ENDED,
-      transition: null,
-    };
+    return { display_time: 0.0, phase: QualifyingPhase.ENDED, transition: null };
   }
 
   reset(): void {
@@ -96,5 +84,6 @@ export class QualifyingEngine {
     this.return_pit_start_time = 0.0;
     this.display_time = 0.0;
     this.active = false;
+    this.hasStarted = false;
   }
 }

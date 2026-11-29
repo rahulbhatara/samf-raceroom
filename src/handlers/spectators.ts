@@ -1,15 +1,14 @@
 import type { Request, Response } from "express";
 import { getState } from "../state.js";
+import { bodyRecord, parseIntField } from "./parse.js";
 
-function getBodyRecord(req: Request): Record<string, unknown> {
-  return req.body && typeof req.body === "object"
-    ? (req.body as Record<string, unknown>)
-    : {};
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 export function addSpectator(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
+  const body = bodyRecord(req);
   const token = typeof body.token === "string" ? body.token : "";
   const name = typeof body.name === "string" ? body.name : "";
 
@@ -17,16 +16,14 @@ export function addSpectator(req: Request, res: Response): void {
     const ticket = state.db.createSpectator(token, name);
     res.json({ status: "Spectator ticket generated", success: true, ticket });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json({ status: `Error: ${message}`, success: false });
+    res.json({ status: `Error: ${errMsg(err)}`, success: false });
   }
 }
 
 export function batchAddSpectators(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
-  const rawCount = Number.parseInt(String(body.count ?? "5"), 10);
-  const count = Math.max(1, Math.min(Number.isFinite(rawCount) ? rawCount : 5, 100));
+  const body = bodyRecord(req);
+  const count = Math.max(1, Math.min(parseIntField(body.count) ?? 5, 100));
   const prefix = typeof body.prefix === "string" ? body.prefix : "";
 
   try {
@@ -37,42 +34,36 @@ export function batchAddSpectators(req: Request, res: Response): void {
       tickets: created,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json({ status: `Error: ${message}`, success: false });
+    res.json({ status: `Error: ${errMsg(err)}`, success: false });
   }
 }
 
 export function getSpectators(_req: Request, res: Response): void {
-  const state = getState();
   try {
-    res.json(state.db.getAllSpectators());
+    res.json(getState().db.getAllSpectators());
   } catch {
     res.json([]);
   }
 }
 
 export function deleteSpectator(req: Request, res: Response): void {
-  const state = getState();
-  const body = getBodyRecord(req);
-  const spectatorId = Number.parseInt(String(body.spectator_id ?? ""), 10);
-  if (!Number.isFinite(spectatorId)) {
+  const spectatorId = parseIntField(bodyRecord(req).spectator_id);
+  if (spectatorId === null) {
     res.status(422).json({ detail: "Invalid spectator_id" });
     return;
   }
 
   try {
-    state.db.deleteSpectator(spectatorId);
+    getState().db.deleteSpectator(spectatorId);
     res.json({ status: "Spectator deleted", success: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json({ status: `Error: ${message}`, success: false });
+    res.json({ status: `Error: ${errMsg(err)}`, success: false });
   }
 }
 
 export function getChats(_req: Request, res: Response): void {
-  const state = getState();
   try {
-    res.json(state.db.getChatHistory(100));
+    res.json(getState().db.getChatHistory(100));
   } catch {
     res.json([]);
   }
@@ -80,27 +71,21 @@ export function getChats(_req: Request, res: Response): void {
 
 export function deleteChat(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
-  const chatId = Number.parseInt(String(body.chat_id ?? ""), 10);
-  if (!Number.isFinite(chatId)) {
+  const chatId = parseIntField(bodyRecord(req).chat_id);
+  if (chatId === null) {
     res.status(422).json({ detail: "Invalid chat_id" });
     return;
   }
 
   try {
-    const success = state.db.deleteChatMessage(chatId);
-    if (success) {
-      state.broadcastEvent({
-        type: "chat_deleted",
-        id: chatId,
-      });
+    if (state.db.deleteChatMessage(chatId)) {
+      state.broadcastEvent({ type: "chat_deleted", id: chatId });
       res.json({ status: "Chat message deleted", success: true });
       return;
     }
     res.json({ status: "Error: Chat message not found", success: false });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json({ status: `Error: ${message}`, success: false });
+    res.json({ status: `Error: ${errMsg(err)}`, success: false });
   }
 }
 
@@ -114,14 +99,13 @@ export function clearAllChats(_req: Request, res: Response): void {
       success: true,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json({ status: `Error: ${message}`, success: false });
+    res.json({ status: `Error: ${errMsg(err)}`, success: false });
   }
 }
 
 export function clearUserChats(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
+  const body = bodyRecord(req);
   const sender = typeof body.sender === "string" ? body.sender.trim() : "";
 
   if (!sender) {
@@ -131,16 +115,12 @@ export function clearUserChats(req: Request, res: Response): void {
 
   try {
     const count = state.db.clearUserChats(sender);
-    state.broadcastEvent({
-      type: "user_chat_cleared",
-      sender,
-    });
+    state.broadcastEvent({ type: "user_chat_cleared", sender });
     res.json({
       status: `Successfully cleared chats for user '${sender}' (${count} messages deleted)`,
       success: true,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    res.json({ status: `Error: ${message}`, success: false });
+    res.json({ status: `Error: ${errMsg(err)}`, success: false });
   }
 }

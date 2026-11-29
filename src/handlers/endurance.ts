@@ -3,22 +3,10 @@ import { z } from "zod";
 import { getSessionUser } from "../auth/middleware.js";
 import { normalizeClassDisplay } from "../core/flagManager.js";
 import { nowTimestamp } from "../core/raceControl.js";
-import { enduranceCarToDict } from "../db/database.js";
-import { getState } from "../state.js";
-
-const EnduranceCarInputSchema = z.object({
-  car_number: z.coerce.number().int(),
-  team_name: z.string().optional(),
-  car_class: z.string().optional(),
-  color: z.string().optional(),
-  driver_1: z.string().optional(),
-  driver_2: z.string().optional(),
-  driver_3: z.string().optional(),
-  grid_position: z.coerce.number().int().optional(),
-  driver_1_photo: z.string().optional(),
-  driver_2_photo: z.string().optional(),
-  driver_3_photo: z.string().optional(),
-});
+import { enduranceCarToDict, type DbDriver } from "../db/database.js";
+import { EnduranceCarInputSchema, RaceState } from "../models/race.js";
+import { getState, type AppState } from "../state.js";
+import { bodyRecord, parseIntField } from "./parse.js";
 
 const ManualSwapInputSchema = z.object({
   car_number: z.coerce.number().int(),
@@ -29,9 +17,16 @@ const SessionModeInputSchema = z.object({
   mode: z.string().min(1),
 });
 
+function reloadStandardDrivers(state: AppState, dbDrivers: DbDriver[]): void {
+  state.race_control.clearDrivers();
+  for (const d of dbDrivers) {
+    state.race_control.addDriver(d.number, d.name, d.team, d.color, d.grid_position, d.photo_url);
+  }
+  state.race_control.rebuildNameCache();
+}
+
 export function getEnduranceCars(_req: Request, res: Response): void {
-  const state = getState();
-  const cars = state.db.getAllEnduranceCars();
+  const cars = getState().db.getAllEnduranceCars();
   res.json(cars.map((c) => enduranceCarToDict(c)));
 }
 
@@ -44,21 +39,20 @@ export function addEnduranceCar(req: Request, res: Response): void {
 
   const input = parsed.data;
   const state = getState();
+  const race = state.race_control;
 
   let gridPos = input.grid_position ?? 0;
-  if (gridPos <= 0) {
-    const existingDriver = state.race_control.drivers.get(input.car_number);
+  if (gridPos <= 0 && race.is_endurance) {
+    const existingDriver = race.drivers.get(input.car_number);
     if (existingDriver && existingDriver.grid_position > 0) {
       gridPos = existingDriver.grid_position;
     }
   }
 
-  const carClass = normalizeClassDisplay(input.car_class || "HYPERCAR");
-
   state.db.createEnduranceCar({
     car_number: input.car_number,
     team_name: input.team_name || `Team #${input.car_number}`,
-    car_class: carClass,
+    car_class: normalizeClassDisplay(input.car_class || "HYPERCAR"),
     color: input.color || "#E10600",
     driver_1: input.driver_1 || `Driver #${input.car_number}`,
     driver_2: input.driver_2 || "",
@@ -69,9 +63,10 @@ export function addEnduranceCar(req: Request, res: Response): void {
     driver_3_photo: input.driver_3_photo || "",
   });
 
-  const cars = state.db.getAllEnduranceCars();
-  state.race_control.endurance.loadCars(cars);
-  state.race_control.syncEnduranceCarsToDrivers();
+  race.endurance.loadCars(state.db.getAllEnduranceCars());
+  if (race.is_endurance) {
+    race.syncEnduranceCarsToDrivers();
+  }
 
   state.broadcastState();
   res.json({ status: "ok", message: `Car #${input.car_number} added` });
@@ -86,21 +81,19 @@ export function updateEnduranceCar(req: Request, res: Response): void {
 
   const input = parsed.data;
   const state = getState();
-
-  const targetCarClass =
-    input.car_class !== undefined ? normalizeClassDisplay(input.car_class) : undefined;
+  const race = state.race_control;
 
   const success = state.db.updateEnduranceCar(input.car_number, {
-    team_name: input.team_name,
-    car_class: targetCarClass,
-    color: input.color,
-    driver_1: input.driver_1,
-    driver_2: input.driver_2,
-    driver_3: input.driver_3,
-    grid_position: input.grid_position,
-    driver_1_photo: input.driver_1_photo,
-    driver_2_photo: input.driver_2_photo,
-    driver_3_photo: input.driver_3_photo,
+    team_name: input.team_name ?? undefined,
+    car_class: input.car_class ? normalizeClassDisplay(input.car_class) : undefined,
+    color: input.color ?? undefined,
+    driver_1: input.driver_1 ?? undefined,
+    driver_2: input.driver_2 ?? undefined,
+    driver_3: input.driver_3 ?? undefined,
+    grid_position: input.grid_position ?? undefined,
+    driver_1_photo: input.driver_1_photo ?? undefined,
+    driver_2_photo: input.driver_2_photo ?? undefined,
+    driver_3_photo: input.driver_3_photo ?? undefined,
   });
 
   if (!success) {
@@ -108,15 +101,13 @@ export function updateEnduranceCar(req: Request, res: Response): void {
     return;
   }
 
-  const cars = state.db.getAllEnduranceCars();
-  if (input.grid_position && state.race_control.drivers.has(input.car_number)) {
-    const drv = state.race_control.drivers.get(input.car_number);
-    if (drv) {
-      drv.grid_position = input.grid_position;
+  race.endurance.loadCars(state.db.getAllEnduranceCars());
+  if (race.is_endurance) {
+    if (input.grid_position && race.drivers.has(input.car_number)) {
+      race.drivers.get(input.car_number)!.grid_position = input.grid_position;
     }
+    race.syncEnduranceCarsToDrivers();
   }
-  state.race_control.endurance.loadCars(cars);
-  state.race_control.syncEnduranceCarsToDrivers();
 
   state.broadcastState();
   res.json({ status: "ok", message: `Car #${input.car_number} updated` });
@@ -124,21 +115,20 @@ export function updateEnduranceCar(req: Request, res: Response): void {
 
 export function deleteEnduranceCar(req: Request, res: Response): void {
   const state = getState();
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const rawCarNumber = body.car_number;
-  const carNumber = Number.parseInt(String(rawCarNumber ?? "0"), 10);
+  const race = state.race_control;
+  const carNumber = parseIntField(bodyRecord(req).car_number);
 
-  if (!Number.isFinite(carNumber) || carNumber <= 0) {
+  if (carNumber === null || carNumber <= 0) {
     res.status(400).json({ error: "Invalid car_number" });
     return;
   }
 
   state.db.deleteEnduranceCar(carNumber);
-
-  const cars = state.db.getAllEnduranceCars();
-  state.race_control.endurance.loadCars(cars);
-  state.race_control.removeDriver(carNumber);
-  state.race_control.syncEnduranceCarsToDrivers();
+  race.endurance.loadCars(state.db.getAllEnduranceCars());
+  if (race.is_endurance) {
+    race.removeDriver(carNumber);
+    race.syncEnduranceCarsToDrivers();
+  }
 
   state.broadcastState();
   res.json({ status: "ok", message: `Car #${carNumber} deleted` });
@@ -146,13 +136,16 @@ export function deleteEnduranceCar(req: Request, res: Response): void {
 
 export function clearEnduranceCars(_req: Request, res: Response): void {
   const state = getState();
+  const race = state.race_control;
   state.db.clearEnduranceCars();
 
-  for (const cNum of Array.from(state.race_control.endurance.cars.keys())) {
-    state.race_control.removeDriver(cNum);
+  if (race.is_endurance) {
+    for (const cNum of Array.from(race.endurance.cars.keys())) {
+      race.removeDriver(cNum);
+    }
   }
-  state.race_control.endurance.loadCars([]);
-  state.race_control.rebuildNameCache();
+  race.endurance.loadCars([]);
+  race.rebuildNameCache();
 
   state.broadcastState();
   res.json({ status: "ok", message: "All endurance cars cleared" });
@@ -165,31 +158,32 @@ export function manualDriverSwap(req: Request, res: Response): void {
     return;
   }
 
-  const input = parsed.data;
   const state = getState();
-  const swapped = state.race_control.endurance.manualDriverSwap(
-    input.car_number,
-    input.driver_name,
-    state.race_control.lap_timing,
+  const race = state.race_control;
+  const swapped = race.endurance.manualDriverSwap(
+    parsed.data.car_number,
+    parsed.data.driver_name,
+    race.lap_timing,
     nowTimestamp(),
   );
 
   if (!swapped) {
-    res.status(404).json({ error: `Car #${input.car_number} not found` });
+    res.status(404).json({ error: `Car #${parsed.data.car_number} not found` });
     return;
   }
 
-  state.race_control.syncEnduranceCarsToDrivers();
+  if (race.is_endurance) {
+    race.syncEnduranceCarsToDrivers();
+  }
   state.broadcastState();
-  res.json({ status: "ok", message: `Driver swapped to ${input.driver_name}` });
+  res.json({ status: "ok", message: `Driver swapped to ${parsed.data.driver_name}` });
 }
 
 export function setSessionMode(req: Request, res: Response): void {
   // Only allow localhost bypass for direct loopback connections without reverse-proxy forwarding
   const remoteAddr = req.socket.remoteAddress ?? "";
-  const hasForwardedFor = Boolean(req.headers["x-forwarded-for"]);
   const isLocalhost =
-    !hasForwardedFor &&
+    !req.headers["x-forwarded-for"] &&
     (remoteAddr === "127.0.0.1" || remoteAddr === "::1" || remoteAddr === "::ffff:127.0.0.1");
 
   const user = getSessionUser(req);
@@ -204,65 +198,43 @@ export function setSessionMode(req: Request, res: Response): void {
     return;
   }
 
-  const state = getState();
   const mode = parsed.data.mode.toLowerCase().trim();
   if (mode !== "sprint" && mode !== "qualifying" && mode !== "endurance") {
     res.status(400).json({ error: "Invalid mode. Choose sprint, qualifying, or endurance" });
     return;
   }
 
+  const state = getState();
+  const race = state.race_control;
   const enduranceCars = state.db.getAllEnduranceCars();
   const dbDrivers = state.db.getAllDrivers();
 
-  state.race_control.session_mode = mode;
+  race.session_mode = mode;
+  race.flags.checkered_flag = false;
+  race.race_elapsed_secs = 0.0;
+  race.leader_lap = 0;
+  if (race.race_state === RaceState.FINISHED) {
+    race.race_state = RaceState.PRE_RACE;
+  }
+  state.last_cef_payload = null;
+  state.last_cef_time = 0.0;
 
   if (mode === "endurance") {
-    state.race_control.cef_total_laps = 0;
-    state.race_control.qualifying.reset();
-    state.race_control.flags.checkered_flag = false;
-    state.race_control.endurance.prepareSessionStart();
-    if (state.race_control.endurance.cars.size === 0) {
-      state.race_control.endurance.loadCars(enduranceCars);
+    race.cef_total_laps = 0;
+    race.qualifying.reset();
+    race.endurance.prepareSessionStart();
+    if (race.endurance.cars.size === 0) {
+      race.endurance.loadCars(enduranceCars);
     }
-    state.race_control.clearDrivers();
-    state.race_control.syncEnduranceCarsToDrivers();
-  } else if (mode === "qualifying") {
-    state.race_control.endurance.active = false;
-    state.race_control.flags.checkered_flag = false;
-    state.race_control.qualifying.reset();
-    state.race_control.qualifying.activate();
-    if (dbDrivers.length > 0) {
-      state.race_control.drivers.clear();
-      for (const d of dbDrivers) {
-        state.race_control.addDriver(
-          d.number,
-          d.name,
-          d.team,
-          d.color,
-          d.grid_position,
-          d.photo_url,
-        );
-      }
-      state.race_control.rebuildNameCache();
-    }
+    race.clearDrivers();
+    race.syncEnduranceCarsToDrivers();
   } else {
-    state.race_control.endurance.active = false;
-    state.race_control.qualifying.reset();
-    state.race_control.flags.checkered_flag = false;
-    if (dbDrivers.length > 0) {
-      state.race_control.drivers.clear();
-      for (const d of dbDrivers) {
-        state.race_control.addDriver(
-          d.number,
-          d.name,
-          d.team,
-          d.color,
-          d.grid_position,
-          d.photo_url,
-        );
-      }
-      state.race_control.rebuildNameCache();
+    race.endurance.active = false;
+    race.qualifying.reset();
+    if (mode === "qualifying") {
+      race.qualifying.activate();
     }
+    reloadStandardDrivers(state, dbDrivers);
   }
 
   state.broadcastState();
@@ -271,12 +243,13 @@ export function setSessionMode(req: Request, res: Response): void {
 
 export function reloadEnduranceCars(_req: Request, res: Response): void {
   const state = getState();
+  const race = state.race_control;
   const cars = state.db.getAllEnduranceCars();
-  state.race_control.endurance.loadCars(cars);
-  if (state.race_control.session_mode === "endurance") {
-    state.race_control.clearDrivers();
+  race.endurance.loadCars(cars);
+  if (race.is_endurance) {
+    race.clearDrivers();
+    race.syncEnduranceCarsToDrivers();
   }
-  state.race_control.syncEnduranceCarsToDrivers();
   state.broadcastState();
   res.json({ status: "ok", count: cars.length });
 }

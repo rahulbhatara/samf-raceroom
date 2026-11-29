@@ -41,9 +41,33 @@ const EMBEDDABLE_PREFIXES = [
   "/assets",
 ];
 
+const EXTRA_ALLOWED_ORIGINS = new Set(
+  (process.env.ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim().toLowerCase())
+    .filter(Boolean),
+);
+
 function getPort(): number {
   const parsed = Number.parseInt(process.env.PORT ?? "6767", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 6767;
+}
+
+export function isAllowedCorsOrigin(origin: string, hostHeader?: string): boolean {
+  const lower = origin.trim().toLowerCase();
+  if (!lower) return false;
+  if (EXTRA_ALLOWED_ORIGINS.has(lower)) return true;
+  if (lower.startsWith("nui://") || lower.startsWith("https://cfx-nui-")) return true;
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.host.toLowerCase();
+    const hostname = parsed.hostname.toLowerCase();
+    if (hostHeader && host === hostHeader.toLowerCase()) return true;
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") return true;
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function securityAndCorsMiddleware(req: Request, res: Response, next: NextFunction): void {
@@ -64,18 +88,17 @@ function securityAndCorsMiddleware(req: Request, res: Response, next: NextFuncti
   res.setHeader("X-XSS-Protection", "1; mode=block");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
 
-  const isEmbeddable = EMBEDDABLE_PREFIXES.some((prefix) => req.path.startsWith(prefix));
-  if (!isEmbeddable) {
+  if (!EMBEDDABLE_PREFIXES.some((prefix) => req.path.startsWith(prefix))) {
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
   }
 
   const origin = req.headers.origin;
   if (origin) {
-    res.setHeader("Access-Control-Allow-Origin", origin);
-    res.setHeader("Access-Control-Allow-Credentials", "true");
     res.setHeader("Vary", "Origin");
-  } else {
-    res.setHeader("Access-Control-Allow-Origin", "*");
+    if (isAllowedCorsOrigin(origin, req.headers.host)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+    }
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   res.setHeader(
@@ -101,16 +124,15 @@ async function autoLoadTrackDef(loadTrack: (raw: string) => string): Promise<voi
   ];
 
   for (const tp of trackPaths) {
-    if (fs.existsSync(tp)) {
-      try {
-        const trackJson = fs.readFileSync(tp, "utf-8");
-        const trackName = loadTrack(trackJson);
-        console.log(`[TRACK] Auto-loaded track definition '${trackName}' from ${tp}`);
-        return;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.log(`[TRACK] Warning: Could not auto-load track from ${tp}: ${msg}`);
-      }
+    if (!fs.existsSync(tp)) continue;
+    try {
+      const trackName = loadTrack(fs.readFileSync(tp, "utf-8"));
+      console.log(`[TRACK] Auto-loaded track definition '${trackName}' from ${tp}`);
+      return;
+    } catch (err) {
+      console.log(
+        `[TRACK] Warning: Could not auto-load track from ${tp}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   }
 
@@ -121,97 +143,74 @@ async function autoLoadTrackDef(loadTrack: (raw: string) => string): Promise<voi
       headers: { "User-Agent": "SAMC-RaceRoom/3.0" },
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const trackJson = await response.text();
-    const trackName = loadTrack(trackJson);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const trackName = loadTrack(await response.text());
     console.log(`[TRACK] Auto-loaded track definition '${trackName}' from CDN (${cdnTrackUrl})`);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.log(`[TRACK] Info: CDN trackdef auto-load skipped or unavailable: ${msg}`);
+    console.log(
+      `[TRACK] Info: CDN trackdef auto-load skipped or unavailable: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
 async function bootstrap(): Promise<void> {
-  const dbPath = process.env.DB_PATH || "raceroom.db";
-  const db = new Database(dbPath);
+  const db = new Database(process.env.DB_PATH || "raceroom.db");
   db.connect();
   db.init();
 
   const state = initState(db);
 
-  // Auto-load drivers from database on startup (preserving photo_url)
-  try {
-    const dbDrivers = db.getAllDrivers();
-    if (dbDrivers.length > 0) {
-      for (const d of dbDrivers) {
-        state.race_control.addDriver(
-          d.number,
-          d.name,
-          d.team,
-          d.color,
-          d.grid_position,
-          d.photo_url,
-        );
-      }
-      console.log(`[DB] Loaded ${dbDrivers.length} drivers from database`);
+  const loadSafe = (label: string, fn: () => void): void => {
+    try {
+      fn();
+    } catch (err) {
+      console.log(
+        `[DB] Warning: Could not load ${label}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
-  } catch (err) {
-    console.log(`[DB] Warning: Could not load drivers: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  };
 
-  // Auto-load endurance cars from database on startup
-  try {
+  loadSafe("drivers", () => {
+    const dbDrivers = db.getAllDrivers();
+    for (const d of dbDrivers) {
+      state.race_control.addDriver(d.number, d.name, d.team, d.color, d.grid_position, d.photo_url);
+    }
+    if (dbDrivers.length > 0) console.log(`[DB] Loaded ${dbDrivers.length} drivers from database`);
+  });
+
+  loadSafe("endurance cars", () => {
     const dbEnduranceCars = db.getAllEnduranceCars();
     if (dbEnduranceCars.length > 0) {
       state.race_control.endurance.loadCars(dbEnduranceCars);
       console.log(`[DB] Loaded ${dbEnduranceCars.length} endurance cars from database`);
     }
-  } catch (err) {
-    console.log(
-      `[DB] Warning: Could not load endurance cars: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  });
 
-  // Auto-load teams and dynamic logos from database on startup
-  try {
+  loadSafe("teams", () => {
     const dbTeams = db.getAllTeams();
     if (dbTeams.length > 0) {
       const teamLogos: Record<string, string> = {};
       for (const t of dbTeams) {
-        if (t.logo_url) {
-          teamLogos[t.name] = t.logo_url;
-        }
+        if (t.logo_url) teamLogos[t.name] = t.logo_url;
       }
       state.race_control.setTeamLogos(teamLogos);
       console.log(
         `[DB] Loaded ${dbTeams.length} teams from database (${Object.keys(teamLogos).length} logos)`,
       );
     }
-  } catch (err) {
-    console.log(`[DB] Warning: Could not load teams: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  });
 
-  // Auto-load active sponsors from database on startup
-  try {
+  loadSafe("sponsors", () => {
     const dbSponsors = db.getActiveSponsors();
     if (dbSponsors.length > 0) {
       state.race_control.setSponsors(dbSponsors.map((s) => sponsorToDict(s)));
       console.log(`[DB] Loaded ${dbSponsors.length} active sponsors from database`);
     }
-  } catch (err) {
-    console.log(
-      `[DB] Warning: Could not load sponsors: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
+  });
 
   await autoLoadTrackDef((raw) => state.race_control.loadTrackDef(raw));
-
-  // Start realtime broadcaster loop
   state.broadcaster.start();
 
-  // Create Express application
   const app = express();
   app.disable("x-powered-by");
   app.use(securityAndCorsMiddleware);
@@ -222,16 +221,9 @@ async function bootstrap(): Promise<void> {
 
   registerRoutes(app);
 
-  // Error fallback middleware (avoid leaking stack traces)
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    if (
-      err &&
-      typeof err === "object" &&
-      "status" in err &&
-      typeof (err as { status: unknown }).status === "number"
-    ) {
-      const status = (err as { status: number }).status;
-      res.status(status).json({ error: "Invalid request payload" });
+    if (err && typeof err === "object" && "status" in err && typeof err.status === "number") {
+      res.status(err.status).json({ error: "Invalid request payload" });
       return;
     }
     console.error("[HTTP] Unhandled error:", err);
@@ -244,27 +236,20 @@ async function bootstrap(): Promise<void> {
   server.on("upgrade", (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     let pathname = "";
     try {
-      const url = new URL(req.url ?? "/", "http://localhost");
-      pathname = url.pathname;
+      pathname = new URL(req.url ?? "/", "http://localhost").pathname;
     } catch {
       socket.destroy();
       return;
     }
 
     if (pathname === "/ws" || pathname === "/ws/") {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        handleMainWebSocket(ws, req);
-      });
+      wss.handleUpgrade(req, socket, head, (ws) => handleMainWebSocket(ws, req));
       return;
     }
-
     if (pathname === "/ws_cef" || pathname === "/ws_cef/") {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        handleCefWebSocket(ws);
-      });
+      wss.handleUpgrade(req, socket, head, (ws) => handleCefWebSocket(ws));
       return;
     }
-
     socket.destroy();
   });
 
@@ -280,23 +265,22 @@ async function bootstrap(): Promise<void> {
     console.log(`[SHUTDOWN] Received ${signal}, closing server...`);
     state.broadcaster.stop();
     wss.close();
-    server.close(() => {
+    const finish = (): void => {
       state.race_control.close();
       db.close();
       process.exit(0);
-    });
-    setTimeout(() => {
-      state.race_control.close();
-      db.close();
-      process.exit(0);
-    }, 3000).unref();
+    };
+    server.close(finish);
+    setTimeout(finish, 3000).unref();
   };
 
   process.on("SIGINT", () => shutdown("SIGINT"));
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-bootstrap().catch((err) => {
-  console.error("[FATAL] Failed to start SAMC RaceRoom backend:", err);
-  process.exit(1);
-});
+if (process.env.RACEROOM_NO_AUTOSTART !== "1") {
+  bootstrap().catch((err) => {
+    console.error("[FATAL] Failed to start SAMC RaceRoom backend:", err);
+    process.exit(1);
+  });
+}

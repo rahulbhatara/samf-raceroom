@@ -4,57 +4,24 @@ import path from "node:path";
 import type { Request, Response } from "express";
 import { sponsorToDict } from "../db/database.js";
 import { type AppState, getState } from "../state.js";
+import { bodyRecord, parseBoolField, parseIntField } from "./parse.js";
 
 const UPLOAD_DIR = path.resolve("static/uploads/sponsors");
 const ALLOWED_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"]);
 const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 
-function getBodyRecord(req: Request): Record<string, unknown> {
-  return req.body && typeof req.body === "object"
-    ? (req.body as Record<string, unknown>)
-    : {};
-}
-
-function parseOptionalBool(val: unknown): boolean | undefined {
-  if (val === undefined || val === null || val === "") {
-    return undefined;
-  }
-  if (typeof val === "boolean") {
-    return val;
-  }
-  const s = String(val).trim().toLowerCase();
-  if (s === "true" || s === "1" || s === "yes" || s === "on") {
-    return true;
-  }
-  if (s === "false" || s === "0" || s === "no" || s === "off") {
-    return false;
-  }
-  return undefined;
-}
-
-function parseOptionalInt(val: unknown): number | undefined {
-  if (val === undefined || val === null || val === "") {
-    return undefined;
-  }
-  const n = Number.parseInt(String(val), 10);
-  return Number.isFinite(n) ? n : undefined;
-}
-
 function syncSponsorsToState(state: AppState): void {
-  const activeSponsors = state.db.getActiveSponsors();
-  state.race_control.setSponsors(activeSponsors.map((s) => sponsorToDict(s)));
+  state.race_control.setSponsors(state.db.getActiveSponsors().map((s) => sponsorToDict(s)));
   state.broadcastState(true);
 }
 
 export function getSponsors(_req: Request, res: Response): void {
-  const state = getState();
-  const sponsors = state.db.getAllSponsors();
-  res.json(sponsors.map((s) => sponsorToDict(s)));
+  res.json(getState().db.getAllSponsors().map((s) => sponsorToDict(s)));
 }
 
 export function addSponsor(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
+  const body = bodyRecord(req);
 
   const cleanName = typeof body.name === "string" ? body.name.trim() : "";
   if (!cleanName) {
@@ -68,23 +35,17 @@ export function addSponsor(req: Request, res: Response): void {
     return;
   }
 
-  const aspectRatio =
-    typeof body.aspect_ratio === "string" && body.aspect_ratio.trim()
-      ? body.aspect_ratio.trim()
-      : "18:5";
-  const headline = typeof body.headline === "string" ? body.headline.trim() : "";
-  const subtitle = typeof body.subtitle === "string" ? body.subtitle.trim() : "";
-  const displayOrder = parseOptionalInt(body.display_order) ?? 0;
-  const isActive = parseOptionalBool(body.is_active) ?? true;
-
   const sponsorId = state.db.createSponsor({
     name: cleanName,
     logo_url: cleanUrl,
-    aspect_ratio: aspectRatio,
-    headline,
-    subtitle,
-    display_order: displayOrder,
-    is_active: isActive,
+    aspect_ratio:
+      typeof body.aspect_ratio === "string" && body.aspect_ratio.trim()
+        ? body.aspect_ratio.trim()
+        : "18:5",
+    headline: typeof body.headline === "string" ? body.headline.trim() : "",
+    subtitle: typeof body.subtitle === "string" ? body.subtitle.trim() : "",
+    display_order: parseIntField(body.display_order) ?? 0,
+    is_active: parseBoolField(body.is_active) ?? true,
   });
 
   syncSponsorsToState(state);
@@ -98,16 +59,15 @@ export function addSponsor(req: Request, res: Response): void {
 
 export function updateSponsor(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
-  const sponsorId = parseOptionalInt(body.sponsor_id);
+  const body = bodyRecord(req);
+  const sponsorId = parseIntField(body.sponsor_id);
 
-  if (sponsorId === undefined) {
+  if (sponsorId === null) {
     res.status(422).json({ detail: "Invalid sponsor_id" });
     return;
   }
 
-  const existing = state.db.getSponsorById(sponsorId);
-  if (!existing) {
+  if (!state.db.getSponsorById(sponsorId)) {
     res.status(404).json({ error: "Sponsor tidak ditemukan" });
     return;
   }
@@ -118,8 +78,8 @@ export function updateSponsor(req: Request, res: Response): void {
     aspect_ratio: typeof body.aspect_ratio === "string" ? body.aspect_ratio.trim() : undefined,
     headline: typeof body.headline === "string" ? body.headline.trim() : undefined,
     subtitle: typeof body.subtitle === "string" ? body.subtitle.trim() : undefined,
-    display_order: parseOptionalInt(body.display_order),
-    is_active: parseOptionalBool(body.is_active),
+    display_order: parseIntField(body.display_order) ?? undefined,
+    is_active: parseBoolField(body.is_active),
   });
 
   syncSponsorsToState(state);
@@ -133,10 +93,9 @@ export function updateSponsor(req: Request, res: Response): void {
 
 export function deleteSponsor(req: Request, res: Response): void {
   const state = getState();
-  const body = getBodyRecord(req);
-  const sponsorId = parseOptionalInt(body.sponsor_id);
+  const sponsorId = parseIntField(bodyRecord(req).sponsor_id);
 
-  if (sponsorId === undefined) {
+  if (sponsorId === null) {
     res.status(422).json({ detail: "Invalid sponsor_id" });
     return;
   }
@@ -147,9 +106,10 @@ export function deleteSponsor(req: Request, res: Response): void {
     return;
   }
 
-  if (existing.logo_url && existing.logo_url.startsWith("/static/uploads/sponsors/")) {
-    const rawName = existing.logo_url.slice("/static/uploads/sponsors/".length).trim();
-    const safeFilename = path.basename(rawName);
+  if (existing.logo_url.startsWith("/static/uploads/sponsors/")) {
+    const safeFilename = path.basename(
+      existing.logo_url.slice("/static/uploads/sponsors/".length).trim(),
+    );
     const localPath = path.resolve(UPLOAD_DIR, safeFilename);
     if (localPath !== UPLOAD_DIR && localPath.startsWith(UPLOAD_DIR + path.sep)) {
       try {
@@ -188,11 +148,8 @@ export function uploadSponsorImage(req: Request, res: Response): void {
   }
 
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-
-  const stem = path.basename(file.originalname, ext);
-  const baseName = stem.replace(/[^a-zA-Z0-9_-]/g, "_");
-  const hex6 = crypto.randomBytes(3).toString("hex");
-  const uniqueFilename = `sponsor_${Math.floor(Date.now() / 1000)}_${hex6}_${baseName}${ext}`;
+  const baseName = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const uniqueFilename = `sponsor_${Math.floor(Date.now() / 1000)}_${crypto.randomBytes(3).toString("hex")}_${baseName}${ext}`;
   const destPath = path.resolve(UPLOAD_DIR, uniqueFilename);
 
   if (destPath === UPLOAD_DIR || !destPath.startsWith(UPLOAD_DIR + path.sep)) {
@@ -201,7 +158,6 @@ export function uploadSponsorImage(req: Request, res: Response): void {
   }
 
   fs.writeFileSync(destPath, file.buffer);
-
   res.json({
     status: "ok",
     url: `/static/uploads/sponsors/${uniqueFilename}`,

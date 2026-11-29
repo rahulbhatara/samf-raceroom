@@ -1,24 +1,13 @@
 import type { Request, Response } from "express";
 import { getState } from "../state.js";
-
-function parseIntReq(val: unknown): number | null {
-  if (val === undefined || val === null || val === "") return null;
-  const n = Number(val);
-  return Number.isInteger(n) ? n : null;
-}
-
-function parseBoolReq(val: unknown): boolean {
-  if (typeof val === "boolean") return val;
-  const s = String(val ?? "").trim().toLowerCase();
-  return s === "true" || s === "1" || s === "yes" || s === "on";
-}
+import { bodyRecord, parseBoolField, parseIntField } from "./parse.js";
 
 export function applyPenalty(req: Request, res: Response): void {
   const state = getState();
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const number = parseIntReq(body.number);
-  const infringement = typeof body.infringement === "string" ? body.infringement : "";
-  const seconds = parseIntReq(body.seconds);
+  const body = bodyRecord(req);
+  const number = parseIntField(body.number);
+  const infringement = typeof body.infringement === "string" ? body.infringement.trim() : "";
+  const seconds = parseIntField(body.seconds);
 
   if (number === null || !infringement || seconds === null) {
     res.status(422).json({ detail: "number, infringement, and seconds are required" });
@@ -32,8 +21,7 @@ export function applyPenalty(req: Request, res: Response): void {
 
 export function giveBackWarning(req: Request, res: Response): void {
   const state = getState();
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const number = parseIntReq(body.number);
+  const number = parseIntField(bodyRecord(req).number);
   if (number === null) {
     res.status(422).json({ detail: "number is required" });
     return;
@@ -46,8 +34,7 @@ export function giveBackWarning(req: Request, res: Response): void {
 
 export function giveBackToPenalty(req: Request, res: Response): void {
   const state = getState();
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const number = parseIntReq(body.number);
+  const number = parseIntField(bodyRecord(req).number);
   if (number === null) {
     res.status(422).json({ detail: "number is required" });
     return;
@@ -60,14 +47,14 @@ export function giveBackToPenalty(req: Request, res: Response): void {
 
 export function setBlackFlag(req: Request, res: Response): void {
   const state = getState();
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const number = parseIntReq(body.number);
+  const body = bodyRecord(req);
+  const number = parseIntField(body.number);
   if (number === null || body.active === undefined) {
     res.status(422).json({ detail: "number and active are required" });
     return;
   }
 
-  state.race_control.setBlackFlag(number, parseBoolReq(body.active));
+  state.race_control.setBlackFlag(number, parseBoolField(body.active) ?? false);
   state.broadcastState();
   res.json({ status: "Black flag updated" });
 }

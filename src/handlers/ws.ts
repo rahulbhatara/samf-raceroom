@@ -20,12 +20,11 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) {
-      try {
-        out[key] = decodeURIComponent(val);
-      } catch {
-        out[key] = val;
-      }
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
     }
   }
   return out;
@@ -59,9 +58,7 @@ function claimDriver(state: AppState, client: Client, ws: WebSocket, driverId: n
   client.driver_id = driverId;
 
   const info = state.debug_connections.get(client.conn_id);
-  if (info) {
-    info.driver_id = driverId;
-  }
+  if (info) info.driver_id = driverId;
 
   if (oldClient && oldClient !== client) {
     state.broadcaster.unregister(oldClient);
@@ -105,10 +102,7 @@ function handleChat(
 
   if (!senderName) {
     client.pushEvent(
-      JSON.stringify({
-        type: "error",
-        message: "Anda tidak memiliki izin untuk mengirim chat!",
-      }),
+      JSON.stringify({ type: "error", message: "Anda tidak memiliki izin untuk mengirim chat!" }),
     );
     return;
   }
@@ -125,6 +119,12 @@ function handleChat(
     );
     return;
   }
+
+  if (state.chat_cooldowns.size > 500) {
+    for (const [k, ts] of state.chat_cooldowns.entries()) {
+      if (now - ts >= CHAT_COOLDOWN_SECS) state.chat_cooldowns.delete(k);
+    }
+  }
   state.chat_cooldowns.set(senderName, now);
 
   const chatId = state.db.saveChatMessage(senderName, msg, now);
@@ -137,6 +137,10 @@ function handleChat(
     color,
     timestamp: now,
   });
+}
+
+export function canClientClaimDriver(role: ClientRole, isSpectator: boolean): boolean {
+  return role === "hud" && !isSpectator;
 }
 
 export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
@@ -171,11 +175,9 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
     isSpectator = true;
   }
 
-  // Validate session cookie including expiration check (Fix #2)
   let sessionDriver: number | null = null;
   let adminUsername: string | null = null;
-  const cookies = parseCookies(req.headers.cookie);
-  const sessionCookie = cookies[SESSION_COOKIE_NAME];
+  const sessionCookie = parseCookies(req.headers.cookie)[SESSION_COOKIE_NAME];
   if (sessionCookie) {
     const user = state.sessions.get(sessionCookie);
     if (user) {
@@ -183,100 +185,33 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
         state.sessions.delete(sessionCookie);
       } else {
         sessionDriver = user.driver_number > 0 ? user.driver_number : null;
-        if (user.role === "admin") {
-          adminUsername = user.username;
-        }
+        if (user.role === "admin") adminUsername = user.username;
       }
     }
   }
 
   let resolvedDriver: number | null = null;
-  if (driverId !== null) {
+  if (driverId !== null && !isSpectator) {
     resolvedDriver = driverId;
   } else if (roleParam === "hud" && name && !isSpectator) {
     resolvedDriver = state.race_control.resolveDriverByName(name);
   }
 
-  let role: ClientRole;
-  if (isValidRole(roleParam)) {
-    role = roleParam;
-  } else if (resolvedDriver !== null) {
-    role = "hud";
-  } else if (adminUsername && !isSpectator) {
-    role = "dash";
-  } else {
-    role = "board";
-  }
+  let role: ClientRole = isValidRole(roleParam)
+    ? roleParam
+    : resolvedDriver !== null
+      ? "hud"
+      : adminUsername && !isSpectator
+        ? "dash"
+        : "board";
 
-  if (role === "dash" && !adminUsername) {
-    role = "board";
-  }
-  if (role === "hud" && resolvedDriver === null && sessionDriver !== null) {
+  if (role === "dash" && !adminUsername) role = "board";
+  if (role === "hud" && resolvedDriver === null && sessionDriver !== null && !isSpectator) {
     resolvedDriver = sessionDriver;
   }
 
   const connId = crypto.randomUUID();
   const client = new Client(ws, role, null, ip, connId);
-
-  if (tabId) {
-    const oldTabWs = state.tab_websockets.get(tabId);
-    const oldTabClient = state.tab_clients.get(tabId);
-    state.tab_websockets.set(tabId, ws);
-    state.tab_clients.set(tabId, client);
-    if (oldTabClient && oldTabClient !== client) {
-      state.broadcaster.unregister(oldTabClient);
-    }
-    if (oldTabWs && oldTabWs !== ws) {
-      try {
-        oldTabWs.close(1000, "Replaced by new tab navigation");
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  state.debug_connections.set(connId, {
-    id: connId,
-    ip,
-    driver_id: null,
-    connected_at: nowTimestamp(),
-  });
-
-  if (adminUsername) {
-    state.addOnlineAdmin(adminUsername);
-  }
-
-  if (resolvedDriver !== null) {
-    claimDriver(state, client, ws, resolvedDriver);
-  }
-
-  const initial = state.broadcaster.buildInitial(client);
-  try {
-    ws.send(initial);
-  } catch {
-    // closed during handshake
-  }
-
-  if (role === "board" || role === "dash") {
-    try {
-      const history = state.db.getChatHistory(50);
-      if (history.length > 0 && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "chat_history", messages: history }));
-      }
-    } catch (err) {
-      console.error("[WS] Error sending chat history:", err);
-    }
-  }
-
-  state.broadcaster.register(client);
-  state.broadcaster.markDirty();
-
-  const senderCtx: SenderContext = {
-    spectator: isSpectator,
-    name,
-    admin: adminUsername,
-    sessionDriver,
-  };
 
   let cleanedUp = false;
   const cleanup = (): void => {
@@ -295,10 +230,75 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
       }
       state.removeOnlineDriver(client.driver_id);
     }
-    if (adminUsername) {
-      state.removeOnlineAdmin(adminUsername);
-    }
+    if (adminUsername) state.removeOnlineAdmin(adminUsername);
     state.broadcaster.markDirty();
+  };
+
+  // Register lifecycle handlers before mutating state or sending initial frames so early closes never leak.
+  ws.on("close", cleanup);
+  ws.on("error", (err) => {
+    console.error(`[WS] Connection error (${ip}):`, err.message);
+    cleanup();
+  });
+
+  if (tabId) {
+    const oldTabWs = state.tab_websockets.get(tabId);
+    const oldTabClient = state.tab_clients.get(tabId);
+    state.tab_websockets.set(tabId, ws);
+    state.tab_clients.set(tabId, client);
+    if (oldTabClient && oldTabClient !== client) state.broadcaster.unregister(oldTabClient);
+    if (oldTabWs && oldTabWs !== ws) {
+      try {
+        oldTabWs.close(1000, "Replaced by new tab navigation");
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  state.debug_connections.set(connId, {
+    id: connId,
+    ip,
+    driver_id: null,
+    connected_at: nowTimestamp(),
+  });
+
+  if (adminUsername) state.addOnlineAdmin(adminUsername);
+  if (resolvedDriver !== null && canClientClaimDriver(role, isSpectator)) {
+    claimDriver(state, client, ws, resolvedDriver);
+  }
+
+  if (ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(state.broadcaster.buildInitial(client));
+    } catch {
+      cleanup();
+      return;
+    }
+
+    if (role === "board" || role === "dash") {
+      try {
+        const history = state.db.getChatHistory(50);
+        if (history.length > 0 && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "chat_history", messages: history }));
+        }
+      } catch (err) {
+        console.error("[WS] Error sending chat history:", err);
+      }
+    }
+  } else {
+    cleanup();
+    return;
+  }
+
+  state.broadcaster.register(client);
+  state.broadcaster.markDirty();
+
+  const senderCtx: SenderContext = {
+    spectator: isSpectator,
+    name,
+    admin: adminUsername,
+    sessionDriver,
   };
 
   ws.on("message", (raw: RawData) => {
@@ -313,9 +313,7 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
     } catch {
       return;
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return;
-    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
 
     const data = parsed as Record<string, unknown>;
     const kind = data.t ?? data.type;
@@ -326,9 +324,12 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
     }
 
     if (kind === "ping") {
-      client.pushEvent(
-        JSON.stringify({ type: "pong", ts: nowTimestamp(), id: data.id ?? null }),
-      );
+      client.pushEvent(JSON.stringify({ type: "pong", ts: nowTimestamp(), id: data.id ?? null }));
+      return;
+    }
+
+    // Only HUD connections (non-spectator) may claim a driver slot or ingest live vehicle telemetry.
+    if (!canClientClaimDriver(client.role, isSpectator)) {
       return;
     }
 
@@ -341,7 +342,6 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
         newId = state.race_control.resolveDriverByName(data.name);
       }
       if (newId !== null && newId > 0 && newId !== client.driver_id) {
-        client.role = "hud";
         claimDriver(state, client, ws, newId);
       }
       return;
@@ -350,54 +350,36 @@ export function handleMainWebSocket(ws: WebSocket, req: IncomingMessage): void {
     const isTel = kind === "tel" || TELEMETRY_KEYS.some((k) => k in data);
     if (isTel) {
       let did = client.driver_id;
-      if (!did) {
-        const pid = data.driver_id;
-        if (typeof pid === "number" && Number.isInteger(pid) && pid > 0) {
-          claimDriver(state, client, ws, pid);
-          did = pid;
-        }
+      if (!did && typeof data.driver_id === "number" && Number.isInteger(data.driver_id) && data.driver_id > 0) {
+        claimDriver(state, client, ws, data.driver_id);
+        did = data.driver_id;
       }
       if (!did) return;
 
       const parsedTel = TelemetryInputSchema.safeParse(data);
       if (!parsedTel.success) return;
 
-      const tel = { ...parsedTel.data, driver_id: did };
-      const flagChanged = state.race_control.processTelemetry(tel);
+      const flagChanged = state.race_control.processTelemetry({ ...parsedTel.data, driver_id: did });
       state.broadcaster.markLive();
-      if (flagChanged) {
-        state.broadcaster.markDirty(undefined, true);
-      }
+      if (flagChanged) state.broadcaster.markDirty(undefined, true);
     }
-  });
-
-  ws.on("close", cleanup);
-  ws.on("error", (err) => {
-    console.error(`[WS] Connection error (${ip}):`, err.message);
-    cleanup();
   });
 }
 
-function parseCefPayload(data: Record<string, unknown>): {
+export function parseCefPayload(data: Record<string, unknown>): {
   setTime: number | null;
   scoreboard: ScoreboardEntryInput[];
   totalLaps: number;
 } {
   const setTimeRaw = data.set_time ?? data.setTime ?? data.seconds ?? data.time;
-  let setTime: number | null = null;
-  if (setTimeRaw !== undefined && setTimeRaw !== null) {
-    const n = Number(setTimeRaw);
-    if (Number.isFinite(n)) {
-      setTime = n;
-    }
-  }
+  const setTimeNum = setTimeRaw !== undefined && setTimeRaw !== null ? Number(setTimeRaw) : Number.NaN;
+  const setTime = Number.isFinite(setTimeNum) ? setTimeNum : null;
 
   const scoreboard = Array.isArray(data.scoreboard)
     ? (data.scoreboard as ScoreboardEntryInput[])
     : [];
 
-  const totalRaw = data.total_laps ?? data.totalLaps ?? 0;
-  const totalParsed = Number(totalRaw);
+  const totalParsed = Number(data.total_laps ?? data.totalLaps ?? data.setLap ?? data.set_lap ?? 0);
   const totalLaps = Number.isFinite(totalParsed) ? Math.trunc(totalParsed) : 0;
 
   return { setTime, scoreboard, totalLaps };
@@ -411,9 +393,7 @@ export function ingestScoreboard(
   totalLaps: number,
 ): boolean {
   const digest = crypto.createHash("sha256").update(rawKey, "utf-8").digest("hex");
-  if (digest === state.last_cef_payload) {
-    return false;
-  }
+  if (digest === state.last_cef_payload) return false;
   state.last_cef_payload = digest;
 
   const changed = state.race_control.processScoreboardEntries(scoreboard, setTime, totalLaps);
@@ -439,13 +419,9 @@ export function handleCefWebSocket(ws: WebSocket): void {
     } catch {
       return;
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return;
-    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
 
-    const { setTime, scoreboard, totalLaps } = parseCefPayload(
-      parsed as Record<string, unknown>,
-    );
+    const { setTime, scoreboard, totalLaps } = parseCefPayload(parsed as Record<string, unknown>);
     try {
       ingestScoreboard(state, text, scoreboard, setTime, totalLaps);
     } catch (err) {
