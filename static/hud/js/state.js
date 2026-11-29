@@ -1,13 +1,13 @@
-/**
- * ============================================================================
- * SAMC RaceRoom - Driver HUD: State & DOM Cache Module
- * ============================================================================
- */
-
+/* ==========================================================================
+   SAMC RaceRoom - Driver HUD: State, DOM Cache & Pure Formatting Helpers
+   ========================================================================== */
 (function (window) {
   "use strict";
 
   window.HUD = window.HUD || {};
+
+  var MPS_TO_MPH = 2.236936;
+  var MPS_TO_KMH = 3.6;
 
   var DEFAULT_ALERT_GRADIENT_STOPS = {
     solidUntil: 24,
@@ -63,27 +63,14 @@
       classInterval: null,
       mode: "sprint",
     },
-    startLights: {
-      active: false,
-      sequenceStartTime: 0,
-      lightCount: 0,
-    },
-    centerFlag: {
-      active: false,
-      type: "none",
-      text: "",
-    },
+    startLights: { active: false, isExiting: false, sequenceStartTime: 0, lightCount: 0 },
+    centerFlag: { active: false, type: "none", text: "" },
     activePenalty: null,
     blueFlag: null,
     blackFlags: [],
     yellowAlertQueue: [],
     activeYellowAlert: null,
-    giveBack: {
-      active: false,
-      text: "GIVE BACK POSITION",
-      targetNumber: null,
-      remainingSeconds: 0,
-    },
+    giveBack: { active: false, text: "GIVE BACK POSITION", targetNumber: null, remainingSeconds: 0 },
     alertGradientStops: Object.assign({}, DEFAULT_ALERT_GRADIENT_STOPS),
     isTestMode: false,
   };
@@ -91,91 +78,121 @@
   var DOM = {};
 
   function cacheDom() {
-    DOM.speedometer = document.getElementById("speedometer");
-    DOM.ambientWashA = document.getElementById("hud-ambient-wash-a");
-    DOM.ambientWashB = document.getElementById("hud-ambient-wash-b");
-    DOM.haloAlertWrapper = document.getElementById("halo-alert-wrapper");
-    DOM.dockedAlertContainer = document.getElementById("docked-alert-container");
+    var byId = function (id) { return document.getElementById(id); };
+    DOM.speedometer = byId("speedometer");
+    DOM.ambientWashA = byId("hud-ambient-wash-a");
+    DOM.ambientWashB = byId("hud-ambient-wash-b");
+    DOM.haloAlertWrapper = byId("halo-alert-wrapper");
+    DOM.dockedAlertContainer = byId("docked-alert-container");
 
-    DOM.rpmSection = document.getElementById("rpm-section");
-    DOM.rpmBar = document.getElementById("rpm-bar");
+    DOM.rpmSection = byId("rpm-section");
+    DOM.rpmBar = byId("rpm-bar");
     DOM.rpmLeds = DOM.rpmBar ? DOM.rpmBar.querySelectorAll(".rpm-led") : [];
 
-    DOM.gearDisplay = document.getElementById("gear-display");
-    DOM.speedDisplay = document.getElementById("speed-display");
-    DOM.speedUnitLabel = document.getElementById("speed-unit-label");
+    DOM.gearDisplay = byId("gear-display");
+    DOM.speedDisplay = byId("speed-display");
+    DOM.speedUnitLabel = byId("speed-unit-label");
 
-    DOM.hudCurrentLaptime = document.getElementById("hud-current-laptime");
-    DOM.hudLastLap = document.getElementById("hud-last-lap");
-    DOM.hudBestLap = document.getElementById("hud-best-lap");
-    DOM.hudPosition = document.getElementById("hud-position");
-    DOM.hudLapCounter = document.getElementById("hud-lap-counter");
-    DOM.hudTimeDiff = document.getElementById("hud-time-diff");
+    DOM.hudCurrentLaptime = byId("hud-current-laptime");
+    DOM.hudLastLap = byId("hud-last-lap");
+    DOM.hudBestLap = byId("hud-best-lap");
+    DOM.hudPosition = byId("hud-position");
+    DOM.hudLapCounter = byId("hud-lap-counter");
+    DOM.hudTimeDiff = byId("hud-time-diff");
 
-    DOM.fuelFill = document.getElementById("fuel-fill");
-    DOM.fuelText = document.getElementById("fuel-text");
-    DOM.fuelIconWrap = document.getElementById("fuel-icon-wrap");
-    var fuelSegWrap = document.getElementById("fuel-bar-segments");
+    DOM.fuelFill = byId("fuel-fill");
+    DOM.fuelText = byId("fuel-text");
+    DOM.fuelIconWrap = byId("fuel-icon-wrap");
+    DOM.fuelSvg = DOM.fuelIconWrap ? DOM.fuelIconWrap.querySelector("svg") : null;
+    var fuelSegWrap = byId("fuel-bar-segments");
     DOM.fuelSegments = fuelSegWrap ? fuelSegWrap.querySelectorAll(".seg") : [];
 
-    DOM.healthFill = document.getElementById("health-fill");
-    DOM.healthText = document.getElementById("health-text");
-    DOM.healthIconWrap = document.getElementById("health-icon-wrap");
-    var healthSegWrap = document.getElementById("health-bar-segments");
+    DOM.healthFill = byId("health-fill");
+    DOM.healthText = byId("health-text");
+    DOM.healthIconWrap = byId("health-icon-wrap");
+    DOM.healthSvg = DOM.healthIconWrap ? DOM.healthIconWrap.querySelector("svg") : null;
+    var healthSegWrap = byId("health-bar-segments");
     DOM.healthSegments = healthSegWrap ? healthSegWrap.querySelectorAll(".seg") : [];
 
-    DOM.engineContainer = document.getElementById("engine-container");
-    DOM.engineStatus = document.getElementById("engine-status");
-    DOM.seatbeltsContainer = document.getElementById("seatbelts-container");
-    DOM.seatbeltsStatus = document.getElementById("seatbelts-status");
-    DOM.headlightsContainer = document.getElementById("headlights-container");
-    DOM.headlightsStatus = document.getElementById("headlights-status");
+    DOM.engineContainer = byId("engine-container");
+    DOM.engineStatus = byId("engine-status");
+    DOM.engineSvg = DOM.engineContainer ? DOM.engineContainer.querySelector("svg") : null;
+    DOM.engineInner = DOM.engineSvg ? DOM.engineSvg.querySelector("circle:last-child") : null;
 
-    DOM.indicatorLeft = document.getElementById("indicator-left");
-    DOM.indicatorRight = document.getElementById("indicator-right");
-    DOM.odometer = document.getElementById("odometer");
+    DOM.seatbeltsContainer = byId("seatbelts-container");
+    DOM.seatbeltsStatus = byId("seatbelts-status");
+    DOM.seatbeltsSvg = DOM.seatbeltsContainer ? DOM.seatbeltsContainer.querySelector("svg") : null;
+    DOM.seatbeltsBuckle = DOM.seatbeltsSvg ? DOM.seatbeltsSvg.querySelector("circle") : null;
 
-    DOM.startLightsWrapper = document.getElementById("start-lights-wrapper");
+    DOM.headlightsContainer = byId("headlights-container");
+    DOM.headlightsStatus = byId("headlights-status");
+    DOM.headlightsSvg = DOM.headlightsContainer ? DOM.headlightsContainer.querySelector("svg") : null;
+
+    DOM.indicatorLeft = byId("indicator-left");
+    DOM.indicatorLeftSvg = DOM.indicatorLeft ? DOM.indicatorLeft.querySelector("svg") : null;
+    DOM.indicatorRight = byId("indicator-right");
+    DOM.indicatorRightSvg = DOM.indicatorRight ? DOM.indicatorRight.querySelector("svg") : null;
+    DOM.odometer = byId("odometer");
+
+    DOM.startLightsWrapper = byId("start-lights-wrapper");
     DOM.startLightUnits = [
-      document.getElementById("start-light-1"),
-      document.getElementById("start-light-2"),
-      document.getElementById("start-light-3"),
-      document.getElementById("start-light-4"),
-      document.getElementById("start-light-5"),
+      byId("start-light-1"),
+      byId("start-light-2"),
+      byId("start-light-3"),
+      byId("start-light-4"),
+      byId("start-light-5"),
     ];
   }
 
-  function toDisplaySpeed(speed_mps, unit) {
-    return Math.round(speed_mps * 2.236936);
+  function normalizeSpeedUnit(unit) {
+    var u = String(unit || "").trim().toLowerCase();
+    return (u === "kmh" || u === "km/h" || u === "kph") ? "kmh" : "mph";
   }
 
-  function isPitSpeeding(speed_mps) {
-    return (speed_mps * 2.236936) > 15.0;
+  function toDisplaySpeed(speedMps, unit) {
+    var mps = Math.max(0, Number(speedMps) || 0);
+    var u = normalizeSpeedUnit(unit || state.speedUnit);
+    return Math.round(mps * (u === "kmh" ? MPS_TO_KMH : MPS_TO_MPH));
   }
 
-  function formatHudLapTime(secs) {
+  // Early-warning pit speed threshold (15.0 MPH = 6.7056 m/s; backend penalizes at > 7.15264 m/s / 16 MPH)
+  function isPitSpeeding(speedMps) {
+    return (Number(speedMps) || 0) * MPS_TO_MPH > 15.0;
+  }
+
+  function formatHudLapTime(secs, allowZero) {
     if (secs === null || secs === undefined || isNaN(secs)) return "--:--.---";
-    if ((!secs || secs <= 0) && !(window.HUD.state && window.HUD.state.telemetry && window.HUD.state.telemetry.lapRunning)) return "--:--.---";
-    var v = Math.max(0, secs || 0);
-    var mins = Math.floor(v / 60);
-    var s = v % 60;
+    var num = Number(secs);
+    if (!isFinite(num) || num < 0) return "--:--.---";
+    if (num === 0 && !allowZero) return "--:--.---";
+    var mins = Math.floor(num / 60);
+    var s = num % 60;
     if (s >= 59.9995) {
       mins += 1;
       s = 0;
     }
-    if (mins > 0) {
-      return mins + ":" + (s < 10 ? "0" : "") + s.toFixed(3);
-    }
-    return s.toFixed(3);
+    return mins > 0 ? mins + ":" + (s < 10 ? "0" : "") + s.toFixed(3) : s.toFixed(3);
   }
+
+  var audio = {
+    playTone: function (freq, duration, type) {
+      if (window.NUI) window.NUI.playTone(freq, duration || 0.15, type || "sine", 0.15);
+    },
+    playWarningBeep: function () {
+      if (!window.NUI) return;
+      window.NUI.playTone(620, 0.12, "triangle", 0.15, 0);
+      window.NUI.playTone(840, 0.16, "triangle", 0.15, 0.14);
+    },
+  };
 
   window.HUD.state = state;
   window.HUD.DOM = DOM;
   window.HUD.cacheDom = cacheDom;
+  window.HUD.normalizeSpeedUnit = normalizeSpeedUnit;
   window.HUD.toDisplaySpeed = toDisplaySpeed;
   window.HUD.isPitSpeeding = isPitSpeeding;
   window.HUD.formatHudLapTime = formatHudLapTime;
+  window.HUD.audio = audio;
   window.HUD.FLAG_CONFIG = FLAG_CONFIG;
   window.HUD.DEFAULT_ALERT_GRADIENT_STOPS = DEFAULT_ALERT_GRADIENT_STOPS;
-
 })(window);

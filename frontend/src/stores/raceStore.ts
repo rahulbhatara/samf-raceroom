@@ -88,8 +88,8 @@ export interface RaceStore {
   setIsAuthenticated: (val: boolean) => void;
   authLoading: boolean;
   setAuthLoading: (val: boolean) => void;
-  currentRoute: "dashboard" | "director" | "login" | "scoreboard" | "cef" | "qualifying_cef" | "driver_hud" | "live_hud" | "endurance" | "speedometer" | "obs" | "broadcast";
-  setCurrentRoute: (route: "dashboard" | "director" | "login" | "scoreboard" | "cef" | "qualifying_cef" | "driver_hud" | "live_hud" | "endurance" | "speedometer" | "obs" | "broadcast") => void;
+  currentRoute: "dashboard" | "director" | "login" | "obs" | "broadcast" | "statistik" | "stats";
+  setCurrentRoute: (route: "dashboard" | "director" | "login" | "obs" | "broadcast" | "statistik" | "stats") => void;
 
   // Management data
   users: DbUserSafe[];

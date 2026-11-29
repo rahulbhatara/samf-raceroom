@@ -6,8 +6,7 @@
   <link rel="icon" href="data:,">
   <title>SAMC RaceRoom - FIA WEC Endurance Scoreboard</title>
 
-  <!-- Modular Scoreboard Styles -->
-  <link rel="stylesheet" href="/static/scoreboard/css/fonts.css">
+  <link rel="stylesheet" href="/static/shared/nui_base.css">
   <link rel="stylesheet" href="/static/scoreboard/css/panel.css">
   <link rel="stylesheet" href="/static/scoreboard/css/header.css">
   <link rel="stylesheet" href="/static/scoreboard/css/banners.css">
@@ -15,19 +14,16 @@
   <link rel="stylesheet" href="/static/scoreboard/css/map_chat.css">
 
   <script>
-    // Frame-0 Queue buffering for early FiveM Lua ExecuteJavaScript calls
+    // Frame-0 queue buffering for early FiveM Lua ExecuteJavaScript calls
     window._sbQueue = [];
-    ['updateScoreboard', 'setTime', 'setLap', 'setTimeMode', 'setAutoCycle', 'setEnduranceDisplayMode', 'setRaceMode'].forEach(function(fn) {
+    ['updateScoreboard','setTime','setLap','setTimeMode','setAutoCycle','setEnduranceDisplayMode','setRaceMode'].forEach(function(fn) {
       window[fn] = function() {
         if (window._sbBridgeReady && window._sbBridge && window._sbBridge[fn]) {
           return window._sbBridge[fn].apply(null, arguments);
         }
-        var args = Array.from(arguments);
+        var args = Array.prototype.slice.call(arguments);
         for (var i = 0; i < window._sbQueue.length; i++) {
-          if (window._sbQueue[i].fn === fn) {
-            window._sbQueue[i].args = args;
-            return;
-          }
+          if (window._sbQueue[i].fn === fn) { window._sbQueue[i].args = args; return; }
         }
         window._sbQueue.push({ fn: fn, args: args });
       };
@@ -37,21 +33,17 @@
 <body class="is-cef-overlay" data-mode="endurance">
   <div id="cef-scoreboard-root" class="overlay-passthrough" style="position: fixed; inset: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; user-select: none;">
 
-    <!-- Broadcast Scoreboard Main Panel (Endurance 255px) -->
+    <!-- Broadcast Scoreboard Main Panel (Endurance) -->
     <div id="scoreboard-panel" data-testid="scoreboard-panel" class="panel-endurance">
-      <!-- ─── Header ─── -->
       <div id="sb-header" data-testid="scoreboard-header">
         <div id="sb-timer" data-testid="sb-timer" class="sb-timer endurance">00:00:00</div>
       </div>
 
-      <!-- ─── Dynamic Banners ─── -->
       <div id="sb-banners"></div>
-
-      <!-- ─── Standings List ─── -->
       <div id="sb-list"></div>
     </div>
 
-    <!-- ─── Floating Vector Track Mini-Map (Static Bottom-Left) ─── -->
+    <!-- Floating Vector Track Mini-Map -->
     <div id="sb-track-map-container" class="track-map-bottom-left" style="display: none;">
       <svg id="sb-track-map-svg" viewBox="0 0 380 300">
         <defs id="track-defs"></defs>
@@ -64,22 +56,15 @@
     </div>
   </div>
 
-  <!-- Modular Scoreboard Scripts -->
-  <script src="/static/scoreboard/js/formatters.js?v=3"></script>
-  <script src="/static/scoreboard/js/audio.js?v=3"></script>
-  <script src="/static/scoreboard/js/state.js?v=3"></script>
-  <script src="/static/scoreboard/js/auto_scale.js?v=3"></script>
-  <script src="/static/scoreboard/js/auto_cycles.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/helpers.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/motion.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/timer.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/banners.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/components.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/sprint.js?v=3"></script>
-  <script src="/static/scoreboard/js/render/endurance.js?v=3"></script>
-  <script src="/static/scoreboard/js/render.js?v=3"></script>
-  <script src="/static/scoreboard/js/track_map.js?v=3"></script>
-  <script src="/static/scoreboard/js/ws_bridge.js?v=3"></script>
-  <script src="/static/scoreboard/js/main.js?v=3"></script>
+  <script src="/static/shared/nui_core.js?v=4"></script>
+  <script src="/static/scoreboard/js/core.js?v=4"></script>
+  <script src="/static/scoreboard/js/timer.js?v=4"></script>
+  <script src="/static/scoreboard/js/banners.js?v=4"></script>
+  <script src="/static/scoreboard/js/render/components.js?v=4"></script>
+  <script src="/static/scoreboard/js/render/sprint.js?v=4"></script>
+  <script src="/static/scoreboard/js/render/endurance.js?v=4"></script>
+  <script src="/static/scoreboard/js/render.js?v=4"></script>
+  <script src="/static/scoreboard/js/track_map.js?v=4"></script>
+  <script src="/static/scoreboard/js/ws_bridge.js?v=4"></script>
 </body>
 </html>

@@ -1,3 +1,7 @@
+/* ==========================================================================
+   SAMC RaceRoom - Shared FiveM NUI Base: Fonts & Transparent CEF Resets
+   ========================================================================== */
+
 @font-face {
   font-family: 'Formula1 Bold';
   src: url('/Formula1-Bold_web_0.ttf') format('truetype'),
@@ -55,6 +59,10 @@ html, body {
   color: #ffffff;
 }
 
+body.hud-page {
+  font-family: 'Orbitron', 'Formula1 Regular', sans-serif;
+}
+
 .is-cef-overlay,
 .is-cef-overlay body {
   background: transparent !important;
@@ -73,7 +81,20 @@ html, body {
   -webkit-user-select: none !important;
 }
 
+.font-digital { font-family: 'Digital-7 Mono', 'Orbitron', monospace; }
+.font-orbitron { font-family: 'Orbitron', sans-serif; }
 .font-f1-bold { font-family: 'Formula1 Bold', 'Formula1', sans-serif; font-weight: bold; }
 .font-f1-regular { font-family: 'Formula1 Regular', 'Formula1', sans-serif; font-weight: normal; }
-.font-digital { font-family: 'Digital-7 Mono', monospace; }
-.font-orbitron { font-family: 'Orbitron', sans-serif; }
+.font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}

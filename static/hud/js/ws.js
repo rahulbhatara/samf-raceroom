@@ -1,27 +1,32 @@
-/**
- * ============================================================================
- * SAMC RaceRoom - Driver HUD: WebSocket Client & Telemetry Stream
- * ============================================================================
- */
-
+/* ==========================================================================
+   SAMC RaceRoom - Driver HUD: WebSocket Client & Telemetry Stream
+   ========================================================================== */
 (function (window) {
   "use strict";
 
   window.HUD = window.HUD || {};
 
+  var HEARTBEAT_MS = 1000;
   var ws = null;
   var reconnectTimer = null;
   var telemetrySendTimer = null;
   var lastSentTelem = null;
+  var lastSentAt = 0;
   var lastHandledSeq = 0;
-  // Opsi 1: estimasi offset jam client vs server (NTP sederhana pakai server_ts).
-  // offset = clientClock - serverClock; diestimasi dari min sampel agar delay
-  // jaringan tidak ikut menggelembungkan koreksi.
   var clockSamples = [];
   var clockOffset = 0;
-  // Opsi 2: pelacakan anchor lap otoritatif untuk reset instan + guard rollback.
   var lastLapSeq = null;
-  var lastLapStart = 0; // 0 = belum ada anchor; anchor valid selalu epoch > 0
+  var lastLapStart = 0;
+
+  function resetSessionState() {
+    lastSentTelem = null;
+    lastSentAt = 0;
+    lastHandledSeq = 0;
+    lastLapSeq = null;
+    lastLapStart = 0;
+    clockSamples = [];
+    clockOffset = 0;
+  }
 
   function updateClockOffset(serverTs) {
     if (typeof serverTs !== "number" || !(serverTs > 0) || !isFinite(serverTs)) return;
@@ -43,50 +48,248 @@
   function transitSecs(serverTs) {
     if (typeof serverTs !== "number" || !(serverTs > 0)) return 0;
     var t = serverNowEst() - serverTs;
-    if (!(t > 0)) return 0;
-    return Math.min(t, 2.0);
+    return t > 0 ? Math.min(t, 2.0) : 0;
   }
 
   function anchorLapTime(base) {
     var st = window.HUD.state;
     st.telemetry.currentLapTime = base;
-    // 0.000 dianggap lap baru yang sedang jalan (jangan tampil "--:--.---").
     st.telemetry.lapRunning = true;
     if (window.HUD.gauges && window.HUD.gauges.setAnchorLapTime) {
       window.HUD.gauges.setAnchorLapTime(base);
     }
   }
 
-  function getTabId() {
+  function sendHello() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    var state = window.HUD.state;
     try {
-      var tid = sessionStorage.getItem("raceroom_tab_id");
-      if (!tid) {
-        tid = "tab_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now();
-        sessionStorage.setItem("raceroom_tab_id", tid);
-      }
-      return tid;
-    } catch (e) {
-      return "";
+      ws.send(JSON.stringify({
+        t: "hello",
+        driver_id: state.driverId || 0,
+        name: state.driverName || "",
+      }));
+    } catch (_) { /* ignore */ }
+  }
+
+  function buildTelemetryPayload() {
+    var state = window.HUD.state;
+    var g = state.gauge;
+    return {
+      t: "tel",
+      driver_id: state.driverId,
+      odometer_miles: Number(g.odometer) || 0,
+      speed_mps: Number(g.speed) || 0,
+      health: Number(g.health) || 0,
+      engine: Boolean(g.engine),
+      fuel: Number(g.fuel) || 0,
+      rpm: Number(g.rpm) || 0,
+      gear: Number(g.gear) || 0,
+    };
+  }
+
+  function shouldSendTelemetry(next, now) {
+    if (!lastSentTelem) return true;
+    if (now - lastSentAt >= HEARTBEAT_MS) return true;
+    return (
+      Math.abs(lastSentTelem.speed_mps - next.speed_mps) >= 0.2 ||
+      Math.abs(lastSentTelem.rpm - next.rpm) >= 0.05 ||
+      lastSentTelem.gear !== next.gear ||
+      lastSentTelem.engine !== next.engine ||
+      Math.abs(lastSentTelem.health - next.health) >= 0.005 ||
+      Math.abs(lastSentTelem.fuel - next.fuel) >= 0.005 ||
+      Math.abs(lastSentTelem.odometer_miles - next.odometer_miles) >= 0.002
+    );
+  }
+
+  function sendTelemetryToServer(force) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    var state = window.HUD.state;
+    if (!state.driverId || state.driverId <= 0) return false;
+
+    var payload = buildTelemetryPayload();
+    var now = Date.now();
+    if (!force && !shouldSendTelemetry(payload, now)) return false;
+
+    lastSentTelem = payload;
+    lastSentAt = now;
+    try {
+      ws.send(JSON.stringify(payload));
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
-  function connect() {
-    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
-      return;
+  function applyFlagState(flags) {
+    var state = window.HUD.state;
+    var newType = "none";
+    var newText = "";
+
+    if (flags.red_flag) { newType = "red"; newText = "RED FLAG"; }
+    else if (flags.sc_ending) { newType = "sc_ending"; newText = "SC ENDING"; }
+    else if (flags.safety_car) { newType = "sc"; newText = "SAFETY CAR"; }
+    else if (flags.yellow_flag || flags.sector_1 || flags.sector_2 || flags.sector_3) {
+      newType = "yellow";
+      var secList = [];
+      if (flags.sector_1) secList.push("S1");
+      if (flags.sector_2) secList.push("S2");
+      if (flags.sector_3) secList.push("S3");
+      newText = secList.length > 0 ? "YELLOW " + secList.join(" ") : "YELLOW FLAG";
+    } else if (flags.formation_lap) { newType = "formation"; newText = "FORMATION LAP"; }
+    else if (flags.green) {
+      newType = "green";
+      newText = "GREEN FLAG";
+      if (state.startLights && state.startLights.active && window.HUD.startLights) {
+        window.HUD.startLights.triggerLightsOut();
+      }
+    } else if (flags.checkered_flag || flags.chequered) {
+      newType = "checkered";
+      newText = "CHECKERED FLAG";
     }
+
+    if (!state.isTestMode) {
+      state.centerFlag = { active: newType !== "none", type: newType, text: newText };
+    }
+  }
+
+  function handleMessage(data) {
+    if (!data || typeof data !== "object") return;
+    var state = window.HUD.state;
+    if (typeof data.server_ts === "number") updateClockOffset(data.server_ts);
+    if (data.flags) applyFlagState(data.flags);
+
+    if (data.t === "hud" || data.pos !== undefined) {
+      // Resolve driver_id/name from backend when connected by name
+      if (data.driver && typeof data.driver === "object") {
+        if ((!state.driverId || state.driverId <= 0) && typeof data.driver.id === "number" && data.driver.id > 0) {
+          state.driverId = data.driver.id;
+        }
+        if (!state.driverName && typeof data.driver.name === "string" && data.driver.name) {
+          state.driverName = data.driver.name;
+        }
+      }
+
+      if (typeof data.pos === "number" && data.pos >= 0) state.telemetry.position = data.pos;
+      if (typeof data.lap === "number") state.telemetry.currentLap = data.lap;
+      if (typeof data.total_laps === "number") state.telemetry.totalLaps = data.total_laps;
+      if (typeof data.gap === "number") state.telemetry.timeDiff = data.gap;
+      if (data.car_class !== undefined) state.telemetry.carClass = data.car_class;
+      if (data.class_pos !== undefined) state.telemetry.classPosition = data.class_pos;
+      if (data.class_gap !== undefined) state.telemetry.classGap = data.class_gap;
+      if (data.class_interval !== undefined) state.telemetry.classInterval = data.class_interval;
+      if (data.mode !== undefined) state.telemetry.mode = data.mode;
+      if (data.best_lap !== undefined) state.telemetry.bestLap = data.best_lap;
+
+      var didFreeze = false;
+      if (typeof data.last_lap === "number") {
+        var prevLast = state.telemetry.lastLapTime;
+        state.telemetry.lastLapTime = data.last_lap;
+        if (data.last_lap > 0 && prevLast !== data.last_lap && lastLapStart > 0) {
+          didFreeze = true;
+          if (window.HUD.gauges) window.HUD.gauges.triggerLapCompleteFreeze(data.last_lap);
+        }
+      }
+
+      if (typeof data.lap_start === "number" && data.lap_start > 0) {
+        var lapSeq = (typeof data.lap_seq === "number" && data.lap_seq >= 0) ? data.lap_seq : null;
+        var curT = (typeof data.cur_lap_t === "number" && data.cur_lap_t >= 0) ? data.cur_lap_t : null;
+        var anchorChanged = (lastLapStart === 0) || (data.lap_start !== lastLapStart);
+        if (lapSeq !== null) lastLapSeq = lapSeq;
+
+        if (!didFreeze && lastLapStart > 0 && data.lap_start !== lastLapStart && typeof data.last_lap === "number" && data.last_lap > 0) {
+          if (window.HUD.gauges) window.HUD.gauges.triggerLapCompleteFreeze(data.last_lap);
+        }
+        lastLapStart = data.lap_start;
+
+        var est;
+        if (curT !== null) {
+          est = Math.max(0, curT + transitSecs(data.server_ts));
+        } else {
+          est = anchorChanged ? 0 : Math.max(0, serverNowEst() - data.lap_start);
+        }
+        anchorLapTime(est);
+      } else if (data.lap_start === 0) {
+        lastLapSeq = (typeof data.lap_seq === "number") ? data.lap_seq : lastLapSeq;
+        lastLapStart = 0;
+        state.telemetry.currentLapTime = 0;
+        state.telemetry.lapRunning = false;
+        if (window.HUD.gauges && window.HUD.gauges.resetTelemetryState) {
+          window.HUD.gauges.resetTelemetryState();
+        }
+      }
+
+      if (data.penalty !== undefined && !state.isTestMode) state.activePenalty = data.penalty;
+      if (data.blue_flag !== undefined && !state.isTestMode) {
+        if (data.blue_flag && typeof data.blue_flag === "object") {
+          state.blueFlag = { number: data.blue_flag.number || "", name: data.blue_flag.name || "" };
+        } else {
+          state.blueFlag = data.blue_flag ? { number: "", name: "" } : null;
+        }
+      }
+      if (data.give_back && typeof data.give_back === "object") {
+        var gb = data.give_back;
+        var rem = gb.remaining || 0;
+        state.giveBack = {
+          active: !!gb.active,
+          text: gb.target ? "GIVE BACK TO #" + gb.target + " (" + rem + "s)" : "GIVE BACK POSITION (" + rem + "s)",
+          targetNumber: gb.target,
+          remainingSeconds: rem,
+        };
+      }
+      if (Array.isArray(data.black_flags) && !state.isTestMode) state.blackFlags = data.black_flags;
+      if (Array.isArray(data.yellow_alerts) && !state.isTestMode) {
+        state.yellowAlertQueue = data.yellow_alerts;
+        state.activeYellowAlert = data.yellow_alerts.length > 0 ? data.yellow_alerts[0] : null;
+      }
+
+      if (typeof data.seq_start === "number") {
+        var seq = data.seq_start;
+        var isGreen = Boolean(data.flags && data.flags.green);
+        if (seq > 0 && !isGreen) {
+          if (seq !== lastHandledSeq) {
+            lastHandledSeq = seq;
+            state.startLights.active = true;
+            state.startLights.lightCount = 0;
+            state.startLights.sequenceStartTime = seq;
+            if (window.HUD.startLights) window.HUD.startLights.updateStartLights();
+          }
+        } else if (seq === 0) {
+          lastHandledSeq = 0;
+          if (state.startLights.active && window.HUD.startLights) {
+            window.HUD.startLights.triggerLightsOut();
+          }
+        }
+      }
+    }
+
+    if (window.HUD.gauges && window.HUD.gauges.updateTelemetryDOM) window.HUD.gauges.updateTelemetryDOM();
+    if (window.HUD.alerts && window.HUD.alerts.updateDockedAlerts) window.HUD.alerts.updateDockedAlerts();
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      connect();
+    }, 1200);
+  }
+
+  function connect() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
     var state = window.HUD.state;
-    var protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    var host = window.location.host || "127.0.0.1:6767";
-    var wsUrl = protocol + "//" + host + "/ws?role=hud&driver_id=" + encodeURIComponent(state.driverId);
-    var tid = getTabId();
-    if (tid) {
-      wsUrl += "&tab_id=" + encodeURIComponent(tid);
-    }
+    var query = "/ws?role=hud&driver_id=" + encodeURIComponent(state.driverId || 0);
+    if (state.driverName) query += "&name=" + encodeURIComponent(state.driverName);
+    var tid = window.NUI ? window.NUI.getTabId("raceroom_tab_id", "hud") : "";
+    if (tid) query += "&tab_id=" + encodeURIComponent(tid);
+
+    var url = window.NUI ? window.NUI.wsUrl(query) : "";
+    if (!url) url = "ws://127.0.0.1:6767" + query;
 
     try {
-      ws = new WebSocket(wsUrl);
-    } catch (e) {
+      ws = new WebSocket(url);
+    } catch (_) {
       scheduleReconnect();
       return;
     }
@@ -96,264 +299,14 @@
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
-      sendTelemetryToServer();
+      sendHello();
+      sendTelemetryToServer(true);
     };
 
     ws.onmessage = function (event) {
       try {
-        var data = JSON.parse(event.data);
-        if (!data) return;
-        if (typeof data.server_ts === "number") updateClockOffset(data.server_ts);
-
-        // 1. Process flags
-        if (data.flags) {
-          var flags = data.flags;
-          var newType = "none";
-          var newText = "";
-
-          if (flags.red_flag) { newType = "red"; newText = "RED FLAG"; }
-          else if (flags.sc_ending) { newType = "sc_ending"; newText = "SC ENDING"; }
-          else if (flags.safety_car) { newType = "sc"; newText = "SAFETY CAR"; }
-          else if (flags.yellow_flag || flags.sector_1 || flags.sector_2 || flags.sector_3) {
-            newType = "yellow";
-            var secList = [];
-            if (flags.sector_1) secList.push("S1");
-            if (flags.sector_2) secList.push("S2");
-            if (flags.sector_3) secList.push("S3");
-            newText = secList.length > 0 ? "YELLOW " + secList.join(" ") : "YELLOW FLAG";
-          }
-          else if (flags.formation_lap) { newType = "formation"; newText = "FORMATION LAP"; }
-          else if (flags.green) {
-            newType = "green";
-            newText = "GREEN FLAG";
-            if (state.startLights && state.startLights.active) {
-              if (window.HUD.startLights && window.HUD.startLights.triggerLightsOut) {
-                window.HUD.startLights.triggerLightsOut();
-              } else {
-                state.startLights.active = false;
-                if (window.HUD.startLights && window.HUD.startLights.updateStartLights) {
-                  window.HUD.startLights.updateStartLights();
-                }
-              }
-            }
-          }
-          else if (flags.checkered_flag || flags.chequered) { newType = "checkered"; newText = "CHECKERED FLAG"; }
-
-          if (!state.isTestMode) {
-            state.centerFlag = {
-              active: newType !== "none",
-              type: newType,
-              text: newText,
-            };
-          }
-        }
-
-        // 2. Compact HUD payload format (role=hud from realtime broadcaster)
-        if (data.t === "hud" || data.pos !== undefined) {
-          if (typeof data.pos === "number" && data.pos > 0) {
-            state.telemetry.position = data.pos;
-          }
-          if (typeof data.lap === "number") {
-            state.telemetry.currentLap = data.lap;
-          }
-          if (typeof data.total_laps === "number") {
-            state.telemetry.totalLaps = data.total_laps;
-          }
-          if (typeof data.gap === "number") {
-            state.telemetry.timeDiff = data.gap;
-          }
-          if (data.car_class !== undefined) {
-            state.telemetry.carClass = data.car_class;
-          }
-          if (data.class_pos !== undefined) {
-            state.telemetry.classPosition = data.class_pos;
-          }
-          if (data.class_gap !== undefined) {
-            state.telemetry.classGap = data.class_gap;
-          }
-          if (data.class_interval !== undefined) {
-            state.telemetry.classInterval = data.class_interval;
-          }
-          if (data.mode !== undefined) {
-            state.telemetry.mode = data.mode;
-          }
-          if (typeof data.last_lap === "number") {
-            var prevLast = state.telemetry.lastLapTime;
-            state.telemetry.lastLapTime = data.last_lap;
-            if (data.last_lap > 0 && prevLast !== data.last_lap && lastLapStart > 0) {
-              if (window.HUD.gauges && window.HUD.gauges.triggerLapCompleteFreeze) {
-                window.HUD.gauges.triggerLapCompleteFreeze(data.last_lap);
-              }
-            }
-          }
-          if (data.best_lap !== undefined) {
-            state.telemetry.bestLap = data.best_lap;
-          }
-          if (typeof data.lap_start === "number" && data.lap_start > 0) {
-            // Opsi 2: identifikasi event lap baru dari otoritas server (lap_seq naik
-            // atau anchor lap_start berubah). Reset instan ke ~0 agar tidak menunggu
-            // paket anchor berikutnya (telat 1-2 dtk).
-            var lapSeq = (typeof data.lap_seq === "number" && data.lap_seq >= 0) ? data.lap_seq : null;
-            var curT = (typeof data.cur_lap_t === "number" && data.cur_lap_t >= 0) ? data.cur_lap_t : null;
-            // Anchor baru = lap_start berubah (lap baru / init / rollback / reset).
-            // lap_start hanya ditulis ulang server pada momen-momen itu, jadi
-            // perbandingan langsung cukup; lap_seq hanya dicatat untuk debug.
-            var anchorChanged = (lastLapStart === 0) || (data.lap_start !== lastLapStart);
-            if (lapSeq !== null) lastLapSeq = lapSeq;
-
-            if (lastLapStart > 0 && data.lap_start !== lastLapStart && typeof data.last_lap === "number" && data.last_lap > 0) {
-              if (window.HUD.gauges && window.HUD.gauges.triggerLapCompleteFreeze) {
-                window.HUD.gauges.triggerLapCompleteFreeze(data.last_lap);
-              }
-            }
-            lastLapStart = data.lap_start;
-
-            if (anchorChanged) {
-              var base = 0;
-              if (curT !== null) {
-                base = Math.max(0, curT + transitSecs(data.server_ts));
-              }
-              anchorLapTime(base);
-            } else {
-              var est;
-              if (curT !== null) {
-                // Paket kontinu: pakai angka otoritatif server + transit time,
-                // bukan jam lokal mentah (menghilangkan skew jam CEF).
-                // cur_lap_t dibulatkan 3 desimal oleh server; free-run 60fps di
-                // gauges mengisi celah antar paket agar tetap mulus.
-                est = Math.max(0, curT + transitSecs(data.server_ts));
-              } else {
-                est = Math.max(0, serverNowEst() - data.lap_start);
-              }
-              anchorLapTime(est);
-            }
-          } else if (data.lap_start === 0) {
-            // Finish / reset dari server: hentikan stopwatch di 0.
-            lastLapSeq = (typeof data.lap_seq === "number") ? data.lap_seq : lastLapSeq;
-            lastLapStart = 0;
-            state.telemetry.currentLapTime = 0;
-            state.telemetry.lapRunning = false;
-          }
-          if (data.penalty !== undefined && !state.isTestMode) {
-            state.activePenalty = data.penalty;
-          }
-          if (data.blue_flag !== undefined) {
-            state.blueFlag = data.blue_flag ? { number: state.driverId, name: state.driverName } : null;
-          }
-          if (data.give_back && typeof data.give_back === "object") {
-            var gb = data.give_back;
-            state.giveBack = {
-              active: !!gb.active,
-              text: gb.target ? "GIVE BACK TO P" + gb.target + " (" + gb.remaining + "s)" : "GIVE BACK POSITION (" + gb.remaining + "s)",
-              targetNumber: gb.target,
-              remainingSeconds: gb.remaining || 0,
-            };
-          }
-          if (Array.isArray(data.black_flags)) {
-            state.blackFlags = data.black_flags;
-          }
-          if (Array.isArray(data.yellow_alerts)) {
-            state.yellowAlertQueue = data.yellow_alerts;
-            state.activeYellowAlert = data.yellow_alerts.length > 0 ? data.yellow_alerts[0] : null;
-          }
-          if (typeof data.seq_start === "number") {
-            var seq = data.seq_start;
-            var isGreen = Boolean(data.flags && data.flags.green);
-            if (seq > 0 && !isGreen) {
-              if (seq !== lastHandledSeq) {
-                lastHandledSeq = seq;
-                state.startLights.active = true;
-                state.startLights.lightCount = 0;
-                state.startLights.sequenceStartTime = seq;
-                if (window.HUD.startLights && window.HUD.startLights.updateStartLights) {
-                  window.HUD.startLights.updateStartLights();
-                }
-              }
-            } else if (seq === 0) {
-              lastHandledSeq = 0;
-              if (state.startLights.active) {
-                if (window.HUD.startLights && window.HUD.startLights.triggerLightsOut) {
-                  window.HUD.startLights.triggerLightsOut();
-                } else {
-                  state.startLights.active = false;
-                  if (window.HUD.startLights && window.HUD.startLights.updateStartLights) {
-                    window.HUD.startLights.updateStartLights();
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        // 3. Fallback: Full RaceDataResponse payload format
-        if (data.driver_lap_timings && Array.isArray(data.driver_lap_timings)) {
-          var myTiming = data.driver_lap_timings.find(function (d) {
-            return d.driver_id === state.driverId || d.number === state.driverId;
-          });
-          if (myTiming) {
-            state.telemetry.lastLapTime = myTiming.last_lap_time || 0;
-            state.telemetry.bestLap = myTiming.best_lap || null;
-            if (myTiming.current_lap_time && Math.abs(myTiming.current_lap_time - state.telemetry.currentLapTime) > 0.5) {
-              state.telemetry.lapRunning = myTiming.current_lap_time > 0;
-              anchorLapTime(myTiming.current_lap_time);
-            }
-          }
-        }
-
-        if (data.scoreboard && Array.isArray(data.scoreboard)) {
-          for (var sIdx = 0; sIdx < data.scoreboard.length; sIdx++) {
-            var row = data.scoreboard[sIdx];
-            if (row.car_number === state.driverId || row.number === state.driverId || row.id === state.driverId) {
-              state.telemetry.position = row.position || (sIdx + 1);
-              state.telemetry.currentLap = row.current_lap || state.telemetry.currentLap;
-              state.telemetry.timeDiff = Number(row.delta) || 0;
-              break;
-            }
-          }
-          state.telemetry.totalLaps = data.total_laps || state.telemetry.totalLaps;
-        }
-
-        if (data.active_penalty && !state.isTestMode) {
-          if (data.active_penalty.number === state.driverId || data.active_penalty.driver_id === state.driverId) {
-            state.activePenalty = data.active_penalty;
-          }
-        }
-
-        if (data.flag_events && typeof data.flag_events.sequence_start_time === "number") {
-          var seqFull = data.flag_events.sequence_start_time;
-          var isGreenFull = Boolean(data.flags && data.flags.green);
-          if (seqFull > 0 && !isGreenFull) {
-            if (seqFull !== lastHandledSeq) {
-              lastHandledSeq = seqFull;
-              state.startLights.active = true;
-              state.startLights.lightCount = 0;
-              state.startLights.sequenceStartTime = seqFull;
-              if (window.HUD.startLights && window.HUD.startLights.updateStartLights) {
-                window.HUD.startLights.updateStartLights();
-              }
-            }
-          } else if (seqFull === 0) {
-            lastHandledSeq = 0;
-            if (state.startLights.active) {
-              if (window.HUD.startLights && window.HUD.startLights.triggerLightsOut) {
-                window.HUD.startLights.triggerLightsOut();
-              } else {
-                state.startLights.active = false;
-                if (window.HUD.startLights && window.HUD.startLights.updateStartLights) {
-                  window.HUD.startLights.updateStartLights();
-                }
-              }
-            }
-          }
-        }
-
-        if (window.HUD.gauges && window.HUD.gauges.updateTelemetryDOM) {
-          window.HUD.gauges.updateTelemetryDOM();
-        }
-        if (window.HUD.alerts && window.HUD.alerts.updateDockedAlerts) {
-          window.HUD.alerts.updateDockedAlerts();
-        }
-      } catch (err) {}
+        handleMessage(JSON.parse(event.data));
+      } catch (_) { /* ignore malformed frame */ }
     };
 
     ws.onclose = function () {
@@ -365,81 +318,19 @@
     ws.onerror = function () {
       if (this !== ws) return;
       if (ws) {
-        try { ws.close(); } catch (e) {}
+        try { ws.close(); } catch (_) { /* noop */ }
       }
     };
   }
 
-  function scheduleReconnect() {
-    if (reconnectTimer) return;
-    reconnectTimer = setTimeout(function () {
-      reconnectTimer = null;
-      connect();
-    }, 1200);
-  }
-
-  function sendTelemetryToServer() {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    var state = window.HUD.state;
-    var g = state.gauge;
-
-    if (
-      lastSentTelem &&
-      Math.abs(lastSentTelem.speed_mps - g.speed) < 0.2 &&
-      Math.abs(lastSentTelem.rpm - g.rpm) < 0.05 &&
-      lastSentTelem.gear === g.gear &&
-      lastSentTelem.in_pit === g.inPit &&
-      lastSentTelem.engine === g.engine
-    ) {
-      return;
-    }
-
-    lastSentTelem = {
-      speed_mps: g.speed,
-      rpm: g.rpm,
-      gear: g.gear,
-      fuel: g.fuel,
-      health: g.health,
-      engine: g.engine,
-      in_pit: g.inPit,
-    };
-
-    var payload = {
-      type: "telemetry",
-      driver_id: state.driverId,
-      speed_mps: g.speed,
-      rpm: g.rpm,
-      gear: g.gear,
-      fuel: g.fuel,
-      health: g.health,
-      engine: g.engine,
-      in_pit: g.inPit,
-      headlights: g.headlights,
-      left_indicator: g.leftIndicator,
-      right_indicator: g.rightIndicator,
-      seatbelts: g.seatbelts,
-      odometer: g.odometer,
-    };
-
-    try {
-      ws.send(JSON.stringify(payload));
-    } catch (e) {}
-  }
-
   function initSender() {
     if (telemetrySendTimer) clearInterval(telemetrySendTimer);
-    telemetrySendTimer = setInterval(sendTelemetryToServer, 50);
+    telemetrySendTimer = setInterval(function () { sendTelemetryToServer(false); }, 50);
   }
 
   function disconnect() {
-    if (telemetrySendTimer) {
-      clearInterval(telemetrySendTimer);
-      telemetrySendTimer = null;
-    }
-    if (reconnectTimer) {
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
+    if (telemetrySendTimer) { clearInterval(telemetrySendTimer); telemetrySendTimer = null; }
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (ws) {
       try {
         ws.onopen = null;
@@ -447,20 +338,24 @@
         ws.onclose = null;
         ws.onerror = null;
         ws.close();
-      } catch (e) {}
+      } catch (_) { /* noop */ }
       ws = null;
     }
   }
 
+  function teardownAll() {
+    disconnect();
+    if (window.HUD.gauges && window.HUD.gauges.stopLiveLapTimer) window.HUD.gauges.stopLiveLapTimer();
+    if (window.HUD.alerts && window.HUD.alerts.cleanup) window.HUD.alerts.cleanup();
+    if (window.HUD.startLights && window.HUD.startLights.cleanup) window.HUD.startLights.cleanup();
+  }
+
   if (typeof window !== "undefined") {
-    window.addEventListener("beforeunload", function () {
-      disconnect();
-    });
-    window.addEventListener("pagehide", function () {
-      disconnect();
-    });
+    window.addEventListener("beforeunload", teardownAll);
+    window.addEventListener("pagehide", teardownAll);
     window.addEventListener("pageshow", function (event) {
       if (event.persisted) {
+        if (window.HUD.gauges && window.HUD.gauges.initLiveLapTimer) window.HUD.gauges.initLiveLapTimer();
         connect();
         initSender();
       }
@@ -470,8 +365,12 @@
   window.HUD.ws = {
     connect: connect,
     disconnect: disconnect,
+    sendHello: sendHello,
     sendTelemetryToServer: sendTelemetryToServer,
+    buildTelemetryPayload: buildTelemetryPayload,
+    shouldSendTelemetry: shouldSendTelemetry,
+    handleMessage: handleMessage,
+    resetSessionState: resetSessionState,
     initSender: initSender,
   };
-
 })(window);

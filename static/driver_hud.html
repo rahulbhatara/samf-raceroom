@@ -6,34 +6,30 @@
   <link rel="icon" href="data:,">
   <title>SAMC RaceRoom - Driver HUD</title>
 
-  <!-- Modular Driver HUD Styles -->
-  <link rel="stylesheet" href="/static/hud/css/fonts.css">
+  <link rel="stylesheet" href="/static/shared/nui_base.css">
   <link rel="stylesheet" href="/static/hud/css/animations.css">
   <link rel="stylesheet" href="/static/hud/css/speedometer.css">
   <link rel="stylesheet" href="/static/hud/css/alerts.css">
   <link rel="stylesheet" href="/static/hud/css/start_lights.css">
 
   <script>
-    // Frame-0 Queue buffering for early FiveM Lua ExecuteJavaScript calls
+    // Frame-0 queue buffering for early FiveM Lua ExecuteJavaScript calls
     window._hudQueue = [];
-    ['setSpeed', 'setRPM', 'setGear', 'setFuel', 'setHealth', 'setEngine', 'setHeadlights', 'setLeftIndicator', 'setRightIndicator', 'setSeatbelts', 'setOdometer', 'setPitMode', 'setDriverId', 'setDriverName', 'setName', 'updateSpeedometer', 'setSpeedMode', 'setFlag', 'setCenterFlag', 'clearFlag', 'setPenalty', 'setGiveBack', 'setYellowAlert', 'setBlueFlag', 'setBlackFlag', 'setTelemetry', 'setStartLights', 'testStartLights', 'triggerLightsOut'].forEach(function(fn) {
+    ['setSpeed','setRPM','setGear','setFuel','setHealth','setEngine','setHeadlights','setLeftIndicator','setRightIndicator','setSeatbelts','setOdometer','setPitMode','setDriverId','setDriverName','setName','updateSpeedometer','setSpeedMode','setFlag','setCenterFlag','clearFlag','setPenalty','setGiveBack','setYellowAlert','setBlueFlag','setBlackFlag','setTelemetry','setStartLights','testStartLights','triggerLightsOut','resetVehicleState'].forEach(function(fn) {
       window[fn] = function() {
         if (window._hudBridgeReady && window._hudBridge && window._hudBridge[fn]) {
           return window._hudBridge[fn].apply(null, arguments);
         }
-        var args = Array.from(arguments);
+        var args = Array.prototype.slice.call(arguments);
         for (var i = 0; i < window._hudQueue.length; i++) {
-          if (window._hudQueue[i].fn === fn) {
-            window._hudQueue[i].args = args;
-            return;
-          }
+          if (window._hudQueue[i].fn === fn) { window._hudQueue[i].args = args; return; }
         }
         window._hudQueue.push({ fn: fn, args: args });
       };
     });
   </script>
 </head>
-<body class="is-cef-overlay">
+<body class="is-cef-overlay hud-page">
   <div id="driver-hud-root-cockpit" class="overlay-passthrough" style="position: fixed; inset: 0; width: 100vw; height: 100vh; overflow: hidden; pointer-events: none; user-select: none;">
 
     <!-- F1 Sequential 5 Red Lights Gantry -->
@@ -50,20 +46,18 @@
     <!-- Main Cockpit Speedometer Pod Container -->
     <div id="speedometer-container" data-testid="speedometer-container" class="speedometer-container">
 
-      <!-- Floating Halo Notification Ribbon (Docked above pod, no layout jumping) -->
+      <!-- Floating Halo Notification Ribbon -->
       <div id="halo-alert-wrapper" class="halo-alert-wrapper is-hidden">
         <div id="docked-alert-container" data-testid="docked-alert-container"></div>
       </div>
 
-      <!-- Main Cockpit Speedometer Pod with Single Shared Outline -->
+      <!-- Main Cockpit Speedometer Pod -->
       <div id="speedometer" data-testid="speedometer-gauge">
-        <!-- Dual Seamless Ambient Wash Layers -->
         <div id="hud-ambient-wash-a" data-testid="ambient-wash-layer-a" class="hud-ambient-wash"></div>
         <div id="hud-ambient-wash-b" data-testid="ambient-wash-layer-b" class="hud-ambient-wash"></div>
 
-        <!-- Inner Pod Content -->
         <div class="pod-inner-content">
-          <!-- ─── F1 RPM SHIFT LIGHTS (15 ROUND CIRCULAR LEDS) ─── -->
+          <!-- F1 RPM Shift Lights (15 LEDs) -->
           <div id="rpm-section" data-testid="rpm-section" class="rpm-section">
             <div id="rpm-bar" data-testid="rpm-bar">
               <div class="rpm-led led-green-off" data-testid="rpm-segment-0"></div>
@@ -84,9 +78,9 @@
             </div>
           </div>
 
-          <!-- ─── 3-ZONE COMPACT TELEMETRY ROW ─── -->
+          <!-- 3-Zone Compact Telemetry Row -->
           <div class="telemetry-row">
-            <!-- Zone 1: Drive Section (Gear + Digital Speed) -->
+            <!-- Zone 1: Gear & Digital Speed -->
             <div class="drive-section" data-testid="drive-section">
               <div class="gear-section" data-testid="gear-section">
                 <div id="gear-display" data-testid="gear-display">N</div>
@@ -121,39 +115,28 @@
 
             <!-- Zone 3: Vehicle Status Section -->
             <div class="info-section" data-testid="info-section">
-              <!-- Fuel Cell Status -->
               <div class="meter-row">
                 <div class="meter-left">
-                  <!-- F1 Fuel Cell Glyph -->
                   <span id="fuel-icon-wrap" class="status-icon-wrap">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M12 2C7.5 7.5 5 11.5 5 15.5A7 7 0 0 0 19 15.5C19 11.5 16.5 7.5 12 2z"/>
                       <path d="M12 9v5l2-1.5" stroke-width="2.2"/>
                     </svg>
                   </span>
-                  <!-- 10-Segment Angled Micro-Blocks -->
                   <div id="fuel-bar-segments" class="segmented-bar" data-testid="fuel-segments">
-                    <div class="seg" data-idx="0"></div>
-                    <div class="seg" data-idx="1"></div>
-                    <div class="seg" data-idx="2"></div>
-                    <div class="seg" data-idx="3"></div>
-                    <div class="seg" data-idx="4"></div>
-                    <div class="seg" data-idx="5"></div>
-                    <div class="seg" data-idx="6"></div>
-                    <div class="seg" data-idx="7"></div>
-                    <div class="seg" data-idx="8"></div>
-                    <div class="seg" data-idx="9"></div>
+                    <div class="seg" data-idx="0"></div><div class="seg" data-idx="1"></div>
+                    <div class="seg" data-idx="2"></div><div class="seg" data-idx="3"></div>
+                    <div class="seg" data-idx="4"></div><div class="seg" data-idx="5"></div>
+                    <div class="seg" data-idx="6"></div><div class="seg" data-idx="7"></div>
+                    <div class="seg" data-idx="8"></div><div class="seg" data-idx="9"></div>
                   </div>
-                  <!-- Backwards compatibility element -->
                   <div id="fuel-fill" data-testid="fuel-fill" style="display: none;"></div>
                 </div>
                 <span id="fuel-text" class="meter-text">100%</span>
               </div>
 
-              <!-- Car Integrity / Health Status -->
               <div class="meter-row">
                 <div class="meter-left">
-                  <!-- F1 Open-Wheel Chassis Silhouette -->
                   <span id="health-icon-wrap" class="status-icon-wrap">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="#22c55e">
                       <path d="M5 2.5h14v1.5H5z" opacity="0.9"/>
@@ -165,29 +148,20 @@
                       <path d="M4 21.5h16v1.5H4z"/>
                     </svg>
                   </span>
-                  <!-- 10-Segment Angled Micro-Blocks -->
                   <div id="health-bar-segments" class="segmented-bar" data-testid="health-segments">
-                    <div class="seg" data-idx="0"></div>
-                    <div class="seg" data-idx="1"></div>
-                    <div class="seg" data-idx="2"></div>
-                    <div class="seg" data-idx="3"></div>
-                    <div class="seg" data-idx="4"></div>
-                    <div class="seg" data-idx="5"></div>
-                    <div class="seg" data-idx="6"></div>
-                    <div class="seg" data-idx="7"></div>
-                    <div class="seg" data-idx="8"></div>
-                    <div class="seg" data-idx="9"></div>
+                    <div class="seg" data-idx="0"></div><div class="seg" data-idx="1"></div>
+                    <div class="seg" data-idx="2"></div><div class="seg" data-idx="3"></div>
+                    <div class="seg" data-idx="4"></div><div class="seg" data-idx="5"></div>
+                    <div class="seg" data-idx="6"></div><div class="seg" data-idx="7"></div>
+                    <div class="seg" data-idx="8"></div><div class="seg" data-idx="9"></div>
                   </div>
-                  <!-- Backwards compatibility element -->
                   <div id="health-fill" data-testid="health-fill" style="display: none;"></div>
                 </div>
                 <span id="health-text" class="meter-text">100%</span>
               </div>
 
-              <!-- Icons Row: Power Unit, 6-Point Harness, Beams, Chevrons, Odo -->
               <div class="icons-row">
                 <div class="status-icons-left">
-                  <!-- Engine: Power Unit Turbo Hybrid Glyph -->
                   <span id="engine-container" title="Power Unit: On" class="status-icon-wrap">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="9"/>
@@ -197,7 +171,6 @@
                     <span id="engine-status" data-testid="engine-status" class="sr-only">On</span>
                   </span>
 
-                  <!-- Seatbelt: 6-Point Racing Harness Buckle -->
                   <span id="seatbelts-container" title="Harness: Off" class="status-icon-wrap">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="4.5" fill="#3f3f46"/>
@@ -210,7 +183,6 @@
                     <span id="seatbelts-status" data-testid="seatbelts-status" class="sr-only">Off</span>
                   </span>
 
-                  <!-- Headlights: Endurance Matrix Beam -->
                   <span id="headlights-container" title="Beam: Off" class="status-icon-wrap">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#71717a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M13 5a7 7 0 0 1 7 7 7 7 0 0 1-7 7H9a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4z"/>
@@ -220,18 +192,15 @@
                   </span>
                 </div>
 
-                <!-- Dynamic Turn Signal Chevrons & Odometer -->
                 <div class="turn-signals-right">
                   <span id="indicator-left" data-testid="indicator-left" class="indicator-left">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="11 18 5 12 11 6"/>
-                      <polyline points="19 18 13 12 19 6"/>
+                      <polyline points="11 18 5 12 11 6"/><polyline points="19 18 13 12 19 6"/>
                     </svg>
                   </span>
                   <span id="indicator-right" data-testid="indicator-right" class="indicator-right">
                     <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#52525b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                      <polyline points="5 18 11 12 5 6"/>
-                      <polyline points="13 18 19 12 13 6"/>
+                      <polyline points="5 18 11 12 5 6"/><polyline points="13 18 19 12 13 6"/>
                     </svg>
                   </span>
                   <span id="odometer">0 m</span>
@@ -244,14 +213,12 @@
     </div>
   </div>
 
-  <!-- Modular Driver HUD Scripts -->
-  <script src="/static/hud/js/state.js?v=3"></script>
-  <script src="/static/hud/js/audio.js?v=3"></script>
-  <script src="/static/hud/js/gauges.js?v=3"></script>
-  <script src="/static/hud/js/alerts.js?v=3"></script>
-  <script src="/static/hud/js/start_lights.js?v=3"></script>
-  <script src="/static/hud/js/ws.js?v=3"></script>
-  <script src="/static/hud/js/bridge.js?v=3"></script>
-  <script src="/static/hud/js/main.js?v=3"></script>
+  <script src="/static/shared/nui_core.js?v=4"></script>
+  <script src="/static/hud/js/state.js?v=4"></script>
+  <script src="/static/hud/js/gauges.js?v=4"></script>
+  <script src="/static/hud/js/alerts.js?v=4"></script>
+  <script src="/static/hud/js/start_lights.js?v=4"></script>
+  <script src="/static/hud/js/ws.js?v=4"></script>
+  <script src="/static/hud/js/bridge.js?v=4"></script>
 </body>
 </html>

@@ -160,11 +160,6 @@
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
 }
 
-#scoreboard-panel.panel-endurance {
-  width: 380px !important;
-  max-width: 95vw;
-}
-
 .overlay-passthrough,
 .overlay-passthrough * {
   pointer-events: none !important;

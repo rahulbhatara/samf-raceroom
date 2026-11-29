@@ -53,10 +53,15 @@ export const LoginPage: React.FC = () => {
       addToast(`Welcome back, ${profile.username}!`, "success");
       setCurrentUser(profile);
       setIsAuthenticated(true);
-      const targetRoute = profile.role === "admin" ? "dashboard" : "driver_hud";
-      setCurrentRoute(targetRoute);
+      if (profile.role !== "admin") {
+        if (typeof window !== "undefined") {
+          window.location.assign("/driver_hud");
+        }
+        return;
+      }
+      setCurrentRoute("dashboard");
       if (typeof window !== "undefined") {
-        window.history.pushState(null, "", targetRoute === "dashboard" ? "/" : `/${targetRoute}`);
+        window.history.pushState(null, "", "/");
       }
     } catch (err: any) {
       setErrorMessage(err.message || "Failed to connect to authentication service");
