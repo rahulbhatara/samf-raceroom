@@ -54,7 +54,7 @@
 
   function getFallbackBannerUrl() {
     var icons = SB.CDN_ICONS || {};
-    return icons.EVENT_BANNER || "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/zancudo_3hours_banner.svg";
+    return icons.EVENT_BANNER || "/static/assets/event-banner.svg";
   }
 
   function stripSvgBackground(svgText) {

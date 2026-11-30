@@ -17,8 +17,6 @@ import * as sponsorHandlers from "./handlers/sponsors.js";
 import * as teamHandlers from "./handlers/teams.js";
 import * as userHandlers from "./handlers/users.js";
 
-const CDN_ASSETS_URL = "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets";
-
 const VALID_STATIC_EXTS = new Set([
   ".png",
   ".jpg",
@@ -244,13 +242,25 @@ export function registerRoutes(app: Express): void {
     next();
   });
 
-  // Redirect legacy team upload URLs to CDN
+  // Serve local team upload files if present
   app.get("/static/team/uploads/:filename", (req, res) => {
     const filename = path.basename(req.params.filename || "");
-    res.redirect(307, `${CDN_ASSETS_URL}/${encodeURIComponent(filename)}`);
+    const uploadRoot = path.resolve("static/team/uploads");
+    const localUpload = path.resolve(uploadRoot, filename);
+    if (
+      filename &&
+      !filename.startsWith(".") &&
+      localUpload.startsWith(uploadRoot + path.sep) &&
+      fs.existsSync(localUpload) &&
+      fs.statSync(localUpload).isFile()
+    ) {
+      res.sendFile(localUpload);
+      return;
+    }
+    res.status(404).json({ detail: "Team upload not found" });
   });
 
-  // Fallback for any other /static request -> serve confined local file or redirect to CDN
+  // Serve confined local files under static/
   app.get("/static/*", (req, res) => {
     const params = req.params as Record<string, string | undefined>;
     const rawFilePath = params[0] ?? "";
@@ -263,7 +273,12 @@ export function registerRoutes(app: Express): void {
         res.status(403).json({ detail: "Access denied" });
         return;
       }
-      if (fs.existsSync(localPath) && fs.statSync(localPath).isFile()) {
+      const ext = path.extname(localPath).toLowerCase();
+      if (
+        VALID_STATIC_EXTS.has(ext) &&
+        fs.existsSync(localPath) &&
+        fs.statSync(localPath).isFile()
+      ) {
         res.sendFile(localPath);
         return;
       }
@@ -272,14 +287,7 @@ export function registerRoutes(app: Express): void {
       return;
     }
 
-    const parts = rawFilePath.split("/");
-    const cleanName = (parts[parts.length - 1] ?? "").trim();
-    const ext = path.extname(cleanName).toLowerCase();
-    if (!cleanName || cleanName.startsWith(".") || !VALID_STATIC_EXTS.has(ext)) {
-      res.status(404).json({ detail: "Static asset not found" });
-      return;
-    }
-    res.redirect(307, `${CDN_ASSETS_URL}/${encodeURIComponent(cleanName)}`);
+    res.status(404).json({ detail: "Static asset not found" });
   });
 
   // Direct fallbacks for root font & track definition requests in CEF
@@ -289,18 +297,24 @@ export function registerRoutes(app: Express): void {
       res.type("application/json").sendFile(localTrack);
       return;
     }
-    res.redirect(307, `${CDN_ASSETS_URL}/trackdef.json`);
+    res.status(404).json({ detail: "Track definition not found" });
   });
 
-  const fontRedirects: Record<string, string> = {
-    "/Formula1-Bold_web_0.ttf": `${CDN_ASSETS_URL}/Formula1-Bold_web_0.ttf`,
-    "/Formula1-Regular_web_0.ttf": `${CDN_ASSETS_URL}/Formula1-Regular_web_0.ttf`,
-    "/digital-7-mono.woff": "https://fonts.cdnfonts.com/s/17796/digital-7%20(mono).woff",
+  const localFontFiles: Record<string, string> = {
+    "/Formula1-Bold_web_0.ttf": "static/assets/formula1-bold.ttf",
+    "/Formula1-Regular_web_0.ttf": "static/assets/formula1-regular.ttf",
+    "/digital7-mono.ttf": "static/assets/digital7-mono.ttf",
+    "/orbitron.ttf": "static/assets/orbitron.ttf",
   };
 
-  for (const [fontPath, targetUrl] of Object.entries(fontRedirects)) {
+  for (const [fontPath, relFile] of Object.entries(localFontFiles)) {
     app.get(fontPath, (_req, res) => {
-      res.redirect(307, targetUrl);
+      const absFont = path.resolve(relFile);
+      if (fs.existsSync(absFont) && fs.statSync(absFont).isFile()) {
+        res.sendFile(absFont);
+        return;
+      }
+      res.status(404).json({ detail: "Font asset not found" });
     });
   }
 

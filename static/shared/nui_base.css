@@ -4,8 +4,7 @@
 
 @font-face {
   font-family: 'Formula1 Bold';
-  src: url('/Formula1-Bold_web_0.ttf') format('truetype'),
-       url('https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/Formula1-Bold_web_0.ttf') format('truetype');
+  src: url('/static/assets/formula1-bold.ttf') format('truetype');
   font-weight: bold;
   font-style: normal;
   font-display: swap;
@@ -13,8 +12,7 @@
 
 @font-face {
   font-family: 'Formula1 Regular';
-  src: url('/Formula1-Regular_web_0.ttf') format('truetype'),
-       url('https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/Formula1-Regular_web_0.ttf') format('truetype');
+  src: url('/static/assets/formula1-regular.ttf') format('truetype');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -22,8 +20,7 @@
 
 @font-face {
   font-family: 'Digital-7 Mono';
-  src: url('/digital-7-mono.woff') format('woff'),
-       url('https://fonts.cdnfonts.com/s/17796/digital-7%20(mono).woff') format('woff');
+  src: url('/static/assets/digital7-mono.ttf') format('truetype');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
@@ -31,7 +28,7 @@
 
 @font-face {
   font-family: 'Orbitron';
-  src: url('https://fonts.gstatic.com/s/orbitron/v31/yMJRMIlzdpvBhQQLPCEVu3dxOw74V18.woff2') format('woff2');
+  src: url('/static/assets/orbitron.ttf') format('truetype');
   font-weight: 400 900;
   font-style: normal;
   font-display: swap;

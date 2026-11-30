@@ -6,15 +6,15 @@
 
   var SB = (window.Scoreboard = window.Scoreboard || {});
 
-  var CDN_BASE = "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets";
-  var DEFAULT_LOGO = CDN_BASE + "/logo_samc.png";
+  var ASSET_BASE = "/static/assets";
+  var DEFAULT_LOGO = ASSET_BASE + "/logo-samc.png";
   var CDN_ICONS = {
-    COLLISION: CDN_BASE + "/collision_icon.svg",
-    BLUE_FLAG: CDN_BASE + "/blue_flag_icon.svg",
-    FASTEST_LAP: CDN_BASE + "/fastes_lap_icon.svg",
-    CHEQUERED_FLAG: CDN_BASE + "/checkere_flag_scoreboard.svg",
-    SAFETY_CAR: CDN_BASE + "/safety_car.svg",
-    EVENT_BANNER: CDN_BASE + "/zancudo_3hours_banner.svg",
+    COLLISION: ASSET_BASE + "/collision-icon.svg",
+    BLUE_FLAG: ASSET_BASE + "/blue-flag-icon.svg",
+    FASTEST_LAP: ASSET_BASE + "/fastest-lap-icon.svg",
+    CHEQUERED_FLAG: ASSET_BASE + "/checkered-flag.svg",
+    SAFETY_CAR: ASSET_BASE + "/safety-car.svg",
+    EVENT_BANNER: ASSET_BASE + "/event-banner.svg",
     DEFAULT_LOGO: DEFAULT_LOGO,
   };
 
@@ -195,12 +195,11 @@
     var clean = teamName ? normalizeKey(teamName) : "";
     if (clean && failedTeamLogos[clean]) return DEFAULT_LOGO;
 
-    if (customLogo && typeof customLogo === "string" && customLogo.trim() && customLogo !== "/static/team/logo_samc.png") {
+    if (customLogo && typeof customLogo === "string") {
       var trimmed = customLogo.trim();
-      var resolved = (trimmed.indexOf("http://") === 0 || trimmed.indexOf("https://") === 0)
-        ? trimmed
-        : (trimmed.indexOf("/static/team/") === 0 ? CDN_BASE + "/" + trimmed.slice(13) : trimmed);
-      return failedTeamLogos[normalizeKey(resolved)] ? DEFAULT_LOGO : resolved;
+      if (trimmed && trimmed.indexOf("/static/team/") !== 0) {
+        return failedTeamLogos[normalizeKey(trimmed)] ? DEFAULT_LOGO : trimmed;
+      }
     }
 
     if (clean) {

@@ -87,7 +87,7 @@ export const ObsRaceControlBanner: React.FC<ObsRaceControlBannerProps> = React.m
     }
   }, [isStartLights, lightsOut, sound, playTone]);
 
-  const samfLogoUrl = getCdnAsset("SAMF.png");
+  const samfLogoUrl = getCdnAsset("logo-samf.png");
 
   // 1. Render Start Lights Gantry when sequence active or during lights out
   if ((isStartLights && lightsCount > 0) || lightsOut) {

@@ -14,7 +14,7 @@ import {
 } from "../frontend/src/utils/telemetry";
 import { resolveActiveFlag } from "../frontend/src/utils/flagUtils";
 import { formatF1Name, splitDriverName, formatLapTime, formatTime } from "../frontend/src/utils/formatters";
-import { getTeamLogo, CDN_BASE_URL, CDN_ICONS } from "../frontend/src/config/cdn";
+import { getTeamLogo, CDN_ICONS } from "../frontend/src/config/cdn";
 import { BaseWebSocket } from "../frontend/src/services/baseWebSocket";
 
 test("sanitizeImageUrl allows safe schemes and blocks XSS/protocol-relative URLs", () => {
@@ -178,8 +178,9 @@ test("formatters handle F1 names, lap times, and race clocks safely", () => {
 });
 
 test("getTeamLogo rejects unsafe custom URLs and maps legacy /static/team paths", () => {
-  assert.equal(getTeamLogo("SAMF", "javascript:alert(1)"), `${CDN_BASE_URL}/SAMF.png`);
-  assert.equal(getTeamLogo("Custom", "/static/team/foo.png"), `${CDN_BASE_URL}/foo.png`);
+  assert.equal(getTeamLogo("SAMF", "javascript:alert(1)"), CDN_ICONS.DEFAULT_LOGO);
+  assert.equal(getTeamLogo("Custom", "/static/team/foo.png"), CDN_ICONS.DEFAULT_LOGO);
+  assert.equal(getTeamLogo("Custom", "https://example.com/team.png"), "https://example.com/team.png");
   assert.equal(getTeamLogo(null, null), CDN_ICONS.DEFAULT_LOGO);
 });
 

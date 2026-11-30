@@ -3,7 +3,7 @@ import { X, Car, Shield, Link } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 import { LIVERY_COLORS } from "../../constants/teams";
-import { DRIVER_PLACEHOLDER_URL, CDN_BASE_URL } from "../../config/cdn";
+import { DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
 import { sanitizeImageUrl } from "../../utils/telemetry";
 
 export const DriverModal: React.FC = () => {
@@ -341,34 +341,21 @@ export const DriverModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Driver Photo (CDN URL & Live Preview) */}
+          {/* Driver Photo (URL & Live Preview) */}
           <div className="flex flex-col gap-1.5 pt-1 border-t border-zinc-800/80">
             <div className="flex items-center justify-between">
               <label className="text-xs font-mono text-zinc-400">
                 PHOTO
               </label>
-              <div className="flex items-center gap-1.5">
+              {photoUrl && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const clean = (name.trim() || `driver_${number || "car"}`).replace(/\s+/g, "_");
-                    setPhotoUrl(`${CDN_BASE_URL}/${encodeURIComponent(clean)}.png`);
-                  }}
-                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-amber-400 font-mono transition-colors cursor-pointer"
-                  title="Generate template link dari CDN"
+                  onClick={() => setPhotoUrl("")}
+                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white font-mono transition-colors cursor-pointer"
                 >
-                  Template
+                  Reset
                 </button>
-                {photoUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setPhotoUrl("")}
-                    className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white font-mono transition-colors cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
             <div className="relative">
@@ -378,7 +365,7 @@ export const DriverModal: React.FC = () => {
                 data-testid="input-driver-photo"
                 value={photoUrl}
                 onChange={(e) => setPhotoUrl(e.target.value)}
-                placeholder={`${CDN_BASE_URL}/driver_name.png`}
+                placeholder="https://example.com/driver.png"
                 className="w-full pl-8.5 pr-3 py-2 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:outline-none focus:border-amber-500 transition-colors"
               />
             </div>

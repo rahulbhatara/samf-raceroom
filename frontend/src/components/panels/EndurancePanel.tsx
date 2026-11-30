@@ -3,7 +3,7 @@ import { Trophy, Plus, Trash2, ArrowRightLeft, ExternalLink, RefreshCw, CheckCir
 import { api } from "../../services/api";
 import { useRaceStore } from "../../stores/raceStore";
 import { requestConfirmation } from "../../utils/dialog";
-import { DRIVER_PLACEHOLDER_URL, CDN_BASE_URL } from "../../config/cdn";
+import { DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
 import { formatLapTime } from "../../utils/formatters";
 import { sanitizeImageUrl } from "../../utils/telemetry";
 
@@ -514,7 +514,7 @@ export const EndurancePanel: React.FC = () => {
                         type="text"
                         value={driverPhotos[idx]}
                         onChange={(e) => updateSlot(setDriverPhotos, idx, e.target.value)}
-                        placeholder={`${CDN_BASE_URL}/driver${idx + 1}.png`}
+                        placeholder={`https://example.com/driver-${idx + 1}.png`}
                         className="w-full pl-6 pr-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
                       />
                     </div>

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Shield, Plus, Trash2, Edit2, RefreshCw, X, Check, Link } from "lucide-react";
 import { api, type TeamItem } from "../../services/api";
 import { useRaceStore } from "../../stores/raceStore";
-import { CDN_BASE_URL, CDN_ICONS, getTeamLogo } from "../../config/cdn";
+import { CDN_ICONS, getTeamLogo } from "../../config/cdn";
 import { requestConfirmation } from "../../utils/dialog";
 import { sanitizeImageUrl } from "../../utils/telemetry";
 
@@ -84,7 +84,7 @@ export const TeamManagementPanel: React.FC = () => {
     }
 
     const trimmedLogo = logoUrl.trim();
-    const safeLogo = trimmedLogo ? sanitizeImageUrl(trimmedLogo) : CDN_ICONS.DEFAULT_LOGO;
+    const safeLogo = trimmedLogo ? sanitizeImageUrl(trimmedLogo) : "";
     if (trimmedLogo && !safeLogo) {
       addToast("URL logo harus diawali http(s):// atau path relatif /", "warning");
       return;
@@ -217,33 +217,22 @@ export const TeamManagementPanel: React.FC = () => {
             </div>
           </div>
 
-          {/* Logo CDN URL Input & Live Preview */}
+          {/* Logo URL Input & Live Preview */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <label className="text-[10px] font-orbitron text-zinc-400">
-                LOGO
+                LOGO (URL OPSIONAL)
               </label>
-              <div className="flex items-center gap-1.5">
+              {logoUrl && (
                 <button
                   type="button"
-                  onClick={() => setLogoUrl(CDN_ICONS.DEFAULT_LOGO)}
+                  onClick={() => setLogoUrl("")}
                   className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono transition-colors cursor-pointer"
-                  title="Gunakan logo default SAMC"
+                  title="Kosongkan URL logo tim"
                 >
-                  Default
+                  Kosongkan
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const fallbackName = name.trim() || "NamaTim";
-                    setLogoUrl(`${CDN_BASE_URL}/${encodeURIComponent(fallbackName)}.png`);
-                  }}
-                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-amber-400 font-mono transition-colors cursor-pointer"
-                  title="Generate link dari jsDelivr"
-                >
-                  Template
-                </button>
-              </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -253,7 +242,7 @@ export const TeamManagementPanel: React.FC = () => {
                   type="text"
                   value={logoUrl}
                   onChange={(e) => setLogoUrl(e.target.value)}
-                  placeholder={`${CDN_BASE_URL}/NamaTim.png`}
+                  placeholder="https://example.com/team-logo.png (opsional)"
                   className="w-full bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none transition-colors font-mono"
                 />
               </div>
@@ -289,7 +278,7 @@ export const TeamManagementPanel: React.FC = () => {
                   Preview
                 </span>
                 <span className="text-[9px] text-zinc-400 truncate font-mono">
-                  {logoUrl || CDN_ICONS.DEFAULT_LOGO}
+                  {logoUrl || "Kosong (pakai logo default)"}
                 </span>
               </div>
             </div>

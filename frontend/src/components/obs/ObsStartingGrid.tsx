@@ -25,14 +25,14 @@ const DEFAULT_SPONSORS: SponsorBannerData[] = [
   {
     name: "San Andreas Motorsport Federation",
     headline: "OFFICIAL SANCTIONING BODY",
-    logoUrl: getCdnAsset("SAMF.png"),
+    logoUrl: getCdnAsset("logo-samf.png"),
     aspectRatio: "1:1",
     subtitle: "San Andreas Motorsport Federation • Sanctioned Event",
   },
   {
     name: "Los Santos News Network",
     headline: "OFFICIAL BROADCAST PARTNER",
-    logoUrl: getCdnAsset("logo_lsnn3.png"),
+    logoUrl: getCdnAsset("logo-lsnn.png"),
     aspectRatio: "18:5",
     subtitle: "LSNN Live Coverage & Official Telemetry",
   },
@@ -171,7 +171,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
         <div className="flex items-center justify-between px-8 py-3.5">
           <div className="flex items-center gap-4">
             <img
-              src={getCdnAsset("SAMF.png")}
+              src={getCdnAsset("logo-samf.png")}
               alt="SAMF"
               className="h-8 object-contain"
               onError={(e) => {
@@ -179,7 +179,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
               }}
             />
             <img
-              src={getCdnAsset("logo_lsnn3.png")}
+              src={getCdnAsset("logo-lsnn.png")}
               alt="LSNN"
               className="h-8 object-contain"
               onError={(e) => {

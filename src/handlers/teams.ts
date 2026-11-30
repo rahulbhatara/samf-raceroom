@@ -2,9 +2,6 @@ import type { Request, Response } from "express";
 import { getState } from "../state.js";
 import { bodyRecord, parseIntField } from "./parse.js";
 
-const DEFAULT_LOGO_URL =
-  "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/logo_samc.png";
-
 export function getTeams(_req: Request, res: Response): void {
   const state = getState();
   res.json(
@@ -31,7 +28,7 @@ export function addTeam(req: Request, res: Response): void {
     return;
   }
 
-  const finalLogoUrl = rawLogoUrl || DEFAULT_LOGO_URL;
+  const finalLogoUrl = rawLogoUrl;
   const teamId = state.db.createTeam(cleanName, rawColor || "#E10600", finalLogoUrl);
 
   state.race_control.setTeamLogo(cleanName, finalLogoUrl);

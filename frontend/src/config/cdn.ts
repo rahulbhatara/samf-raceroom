@@ -1,15 +1,13 @@
 import { sanitizeImageUrl } from "../utils/telemetry";
 
 /**
- * Central CDN Configuration for jsDelivr assets hosted on rahulbhatara/samcjgv-tools
+ * Central Local Asset Configuration served under /static/assets
  */
 
-export const CDN_BASE_URL =
-  (typeof import.meta !== "undefined" && import.meta.env?.VITE_CDN_BASE_URL) ||
-  "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets";
+export const CDN_BASE_URL = "/static/assets";
 
 /**
- * Returns full direct CDN URL for a file in the assets folder.
+ * Returns local static asset URL for a file in static/assets.
  */
 export const getCdnAsset = (filename: string): string => {
   if (!filename) return "";
@@ -21,60 +19,28 @@ export const getCdnAsset = (filename: string): string => {
 };
 
 /**
- * Scoreboard & Race Control Icons on jsDelivr CDN
+ * Scoreboard & Race Control Icons in static/assets
  */
 export const CDN_ICONS = {
-  SAFETY_CAR: getCdnAsset("safety_car.svg"),
-  DEFAULT_LOGO: getCdnAsset("logo_samc.png"),
+  SAFETY_CAR: getCdnAsset("safety-car.svg"),
+  DEFAULT_LOGO: getCdnAsset("logo-samc.png"),
 };
 
 /**
  * Official fallback driver avatar placeholder
  */
-export const DRIVER_PLACEHOLDER_URL =
-  "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/driver_placeholder2.png";
-
-/**
- * Predefined official team logos hosted on CDN
- */
-export const PREDEFINED_TEAM_LOGOS: Record<string, string> = {
-  "Harmony Autoworks": getCdnAsset("Harmony Autoworks.png"),
-  "Lumièrre Squadra Corse": getCdnAsset("Lumièrre Squadra Corse.png"),
-  "Sonnard Racing Team": getCdnAsset("Sonnard Racing Team.png"),
-  "Sonnard Auto Group": getCdnAsset("Sonnard Racing Team.png"),
-  "Sonnard": getCdnAsset("Sonnard Racing Team.png"),
-  "Agro Veloza": getCdnAsset("Agro Veloza.png"),
-  "STOC Racing Team": getCdnAsset("STOC Racing Team.png"),
-  "Elysium-J Rushter Team": getCdnAsset("Elysium-J Rushter Team.png"),
-  "SAMF": getCdnAsset("SAMF.png"),
-  "SAMF Putih": getCdnAsset("SAMF.png"),
-  "LSNN": getCdnAsset("logo_lsnn3.png"),
-};
+export const DRIVER_PLACEHOLDER_URL = getCdnAsset("driver-placeholder.png");
 
 /**
  * Resolves a team logo URL with priority:
- * 1. customLogoUrl (from Database / Team item)
- * 2. Predefined team logo dictionary
- * 3. CDN asset named `<cleanTeamName>.png`
- * 4. Fallback to DEFAULT_LOGO
+ * 1. Valid customLogoUrl (stored link in Database)
+ * 2. Local fallback DEFAULT_LOGO
  */
-export const getTeamLogo = (teamName?: string | null, customLogoUrl?: string | null): string => {
+export const getTeamLogo = (_teamName?: string | null, customLogoUrl?: string | null): string => {
   const trimmed = customLogoUrl?.trim();
-  if (trimmed && trimmed !== "/static/team/logo_samc.png") {
-    if (trimmed.startsWith("/static/team/")) {
-      const filename = trimmed.replace("/static/team/", "");
-      return getCdnAsset(filename);
-    }
+  if (trimmed && !trimmed.startsWith("/static/team/")) {
     const safe = sanitizeImageUrl(trimmed);
     if (safe) return safe;
-  }
-
-  if (teamName) {
-    const cleanName = teamName.replace(/\[.*?\]/, "").trim();
-    if (PREDEFINED_TEAM_LOGOS[cleanName]) {
-      return PREDEFINED_TEAM_LOGOS[cleanName];
-    }
-    return getCdnAsset(`${cleanName}.png`);
   }
 
   return CDN_ICONS.DEFAULT_LOGO;

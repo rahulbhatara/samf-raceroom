@@ -242,7 +242,7 @@ export class Database {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT UNIQUE NOT NULL,
         color TEXT NOT NULL DEFAULT '#E10600',
-        logo_url TEXT NOT NULL DEFAULT 'https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/logo_samc.png',
+        logo_url TEXT NOT NULL DEFAULT '',
         created_at REAL NOT NULL
       );
 
@@ -282,8 +282,8 @@ export class Database {
       this.conn.exec(`
         INSERT INTO sponsors (name, logo_url, aspect_ratio, headline, subtitle, display_order, is_active)
         VALUES
-        ('San Andreas Motorsport Federation', 'https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/SAMF.png', '18:5', 'OFFICIAL SANCTIONING BODY', 'San Andreas Motorsport Federation • Sanctioned Event', 1, 1),
-        ('Los Santos News Network', 'https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/logo_lsnn3.png', '18:5', 'OFFICIAL BROADCAST PARTNER', 'LSNN Live Coverage & Official Telemetry', 2, 1)
+        ('San Andreas Motorsport Federation', '/static/assets/logo-samf.png', '18:5', 'OFFICIAL SANCTIONING BODY', 'San Andreas Motorsport Federation • Sanctioned Event', 1, 1),
+        ('Los Santos News Network', '/static/assets/logo-lsnn.png', '18:5', 'OFFICIAL BROADCAST PARTNER', 'LSNN Live Coverage & Official Telemetry', 2, 1)
       `);
       console.log("[DB] Default 18:5 sponsors seeded");
     }
@@ -718,7 +718,7 @@ export class Database {
   createTeam(
     name: string,
     color = "#E10600",
-    logoUrl = "https://cdn.jsdelivr.net/gh/rahulbhatara/samcjgv-tools@main/assets/logo_samc.png",
+    logoUrl = "",
   ): number {
     const info = this.conn
       .prepare("INSERT INTO teams (name, color, logo_url, created_at) VALUES (?, ?, ?, ?)")
