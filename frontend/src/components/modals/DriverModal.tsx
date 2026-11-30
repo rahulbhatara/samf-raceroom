@@ -4,6 +4,7 @@ import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 import { LIVERY_COLORS } from "../../constants/teams";
 import { DRIVER_PLACEHOLDER_URL, CDN_BASE_URL } from "../../config/cdn";
+import { sanitizeImageUrl } from "../../utils/telemetry";
 
 export const DriverModal: React.FC = () => {
   const activeModal = useRaceStore((s) => s.activeModal);
@@ -107,6 +108,14 @@ export const DriverModal: React.FC = () => {
         return;
       }
 
+      const trimmedPhoto = photoUrl.trim();
+      const safePhoto = trimmedPhoto ? sanitizeImageUrl(trimmedPhoto) : "";
+      if (trimmedPhoto && !safePhoto) {
+        addToast("Photo URL must be a valid http(s) or relative URL", "warning");
+        setIsLoading(false);
+        return;
+      }
+
       if (isEdit && editingDriver) {
         await api.updateDriver({
           number: editingDriver.number,
@@ -115,7 +124,7 @@ export const DriverModal: React.FC = () => {
           team: finalTeam,
           color: color || "#FFFFFF",
           grid_position: gridPos,
-          photo_url: photoUrl.trim(),
+          photo_url: safePhoto,
         });
         addToast(`Driver #${carNum} "${name}" updated`, "success");
       } else {
@@ -132,7 +141,7 @@ export const DriverModal: React.FC = () => {
           team: finalTeam,
           color: color || "#FFFFFF",
           grid_position: gridPos,
-          photo_url: photoUrl.trim(),
+          photo_url: safePhoto,
         });
         addToast(`Driver #${carNum} "${name}" added to grid`, "success");
       }
@@ -265,11 +274,12 @@ export const DriverModal: React.FC = () => {
             {team !== "Custom" && (() => {
               const selectedTeamObj = teams.find((t) => t.name === team);
               if (!selectedTeamObj) return null;
+              const safeLogoUrl = sanitizeImageUrl(selectedTeamObj.logo_url);
               return (
                 <div className="flex items-center gap-2.5 mt-2 px-3 py-2 rounded-xl bg-zinc-900/60 border border-zinc-800/80">
-                  {selectedTeamObj.logo_url ? (
+                  {safeLogoUrl ? (
                     <img
-                      src={selectedTeamObj.logo_url}
+                      src={safeLogoUrl}
                       alt={selectedTeamObj.name}
                       className="w-6 h-6 object-contain rounded"
                     />
@@ -380,7 +390,7 @@ export const DriverModal: React.FC = () => {
                 style={{ borderColor: color || "#E63946" }}
               >
                 <img
-                  src={photoUrl || DRIVER_PLACEHOLDER_URL}
+                  src={sanitizeImageUrl(photoUrl) || DRIVER_PLACEHOLDER_URL}
                   alt={name || "Driver"}
                   className="w-full h-full object-cover"
                   onError={(e) => {

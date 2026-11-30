@@ -21,7 +21,8 @@ export const UserManagementPanel: React.FC = () => {
       onConfirm: async () => {
         try {
           await api.deleteUser(userId);
-          setUsers(users.filter((u) => u.id !== userId));
+          const fresh = useRaceStore.getState().users.filter((u) => u.id !== userId);
+          setUsers(fresh);
           addToast(`User ${username} deleted`, "info");
         } catch {
           addToast("Failed to delete user", "error");

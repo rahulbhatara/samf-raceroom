@@ -15,6 +15,7 @@ export const RaceSessionPanel: React.FC = () => {
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     const reader = new FileReader();
@@ -28,8 +29,8 @@ export const RaceSessionPanel: React.FC = () => {
         } else {
           addToast(res.error || "Failed to load track", "error");
         }
-      } catch {
-        addToast("Error parsing track definition file", "error");
+      } catch (err: any) {
+        addToast(err?.message || "Error parsing track definition file", "error");
       }
     };
     reader.readAsText(file);

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
 export interface SmoothedTelemetry {
-  speed: number;       // display speed (km/h or mph)
-  speedMps: number;    // raw m/s
-  rpm: number;         // 0.0 - 1.0 (normalized)
+  speed: number;
+  speedMps: number;
+  rpm: number;
   gear: number | string;
 }
 
@@ -16,7 +16,7 @@ export interface RawTelemetryInput {
 
 /**
  * 60 FPS LERP Hook for broadcast telemetry.
- * Decouples network arrival rate (10-20 Hz) from OBS rendering (60-120 FPS).
+ * Smooths speed & RPM between network frames while avoiding React updates when values have settled.
  */
 export function useTelemetryLerp(raw: RawTelemetryInput): SmoothedTelemetry {
   const [smoothed, setSmoothed] = useState<SmoothedTelemetry>({
@@ -51,33 +51,24 @@ export function useTelemetryLerp(raw: RawTelemetryInput): SmoothedTelemetry {
       const target = targetRef.current;
       const s = stateRef.current;
 
-      // Smooth LERP toward targets
-      const speedLerpFactor = 1 - Math.exp(-14 * dt); // fast, responsive
-      const rpmLerpFactor = 1 - Math.exp(-18 * dt);   // ultra snappy tachometer
+      const targetRpm = Math.max(0, Math.min(1, target.rpm));
+      s.currentSpeedMps += (target.speedMps - s.currentSpeedMps) * (1 - Math.exp(-14 * dt));
+      s.currentRpm += (targetRpm - s.currentRpm) * (1 - Math.exp(-18 * dt));
 
-      s.currentSpeedMps += (target.speedMps - s.currentSpeedMps) * speedLerpFactor;
-      s.currentRpm += (Math.max(0, Math.min(1, target.rpm)) - s.currentRpm) * rpmLerpFactor;
-
-      // Unit conversion (locked to MPH for visual cockpit HUD)
-      const displaySpeed = Math.round(s.currentSpeedMps * 2.23694);
-
-      // Gear formatting
-      const gearDisplay =
+      const mult = target.speedUnit === "km/h" ? 3.6 : 2.23694;
+      const newSpeed = Math.max(0, Math.round(s.currentSpeedMps * mult));
+      const newGear =
         target.gear === 0 ? "N" : target.gear === -1 ? "R" : String(target.gear || "N");
-
-      const newSpeed = Math.max(0, displaySpeed);
-      const newGear = gearDisplay;
       const cleanRpm = Math.max(0, Math.min(1, s.currentRpm));
 
-      // Throttle React Fiber updates: max 25-30 Hz or upon meaningful visual difference
-      const timeSinceLastUpdate = now - s.lastStateUpdateTime;
-      const shouldUpdate =
-        timeSinceLastUpdate >= 35 ||
-        newGear !== s.lastReportedGear ||
+      const gearChanged = newGear !== s.lastReportedGear;
+      const valueChanged =
+        gearChanged ||
         newSpeed !== s.lastReportedSpeed ||
         Math.abs(cleanRpm - s.lastReportedRpm) >= 0.015;
 
-      if (shouldUpdate) {
+      const timeSinceLastUpdate = now - s.lastStateUpdateTime;
+      if (valueChanged && (gearChanged || timeSinceLastUpdate >= 35)) {
         s.lastStateUpdateTime = now;
         s.lastReportedSpeed = newSpeed;
         s.lastReportedGear = newGear;

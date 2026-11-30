@@ -1,3 +1,5 @@
+import { sanitizeImageUrl } from "../utils/telemetry";
+
 /**
  * Central CDN Configuration for jsDelivr assets hosted on rahulbhatara/samcjgv-tools
  */
@@ -57,15 +59,14 @@ export const PREDEFINED_TEAM_LOGOS: Record<string, string> = {
  * 4. Fallback to DEFAULT_LOGO
  */
 export const getTeamLogo = (teamName?: string | null, customLogoUrl?: string | null): string => {
-  if (customLogoUrl && customLogoUrl.trim() && customLogoUrl !== "/static/team/logo_samc.png") {
-    if (customLogoUrl.startsWith("http://") || customLogoUrl.startsWith("https://")) {
-      return customLogoUrl;
-    }
-    if (customLogoUrl.startsWith("/static/team/")) {
-      const filename = customLogoUrl.replace("/static/team/", "");
+  const trimmed = customLogoUrl?.trim();
+  if (trimmed && trimmed !== "/static/team/logo_samc.png") {
+    if (trimmed.startsWith("/static/team/")) {
+      const filename = trimmed.replace("/static/team/", "");
       return getCdnAsset(filename);
     }
-    return customLogoUrl;
+    const safe = sanitizeImageUrl(trimmed);
+    if (safe) return safe;
   }
 
   if (teamName) {

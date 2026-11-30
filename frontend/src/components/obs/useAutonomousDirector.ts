@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import type {
   TowerDriverEntry,
   BattleDriver,
@@ -13,6 +13,7 @@ import type {
   GridCarEntry,
 } from "./obsTypes";
 import { formatLapTime, splitDriverName } from "../../utils/formatters";
+import { sanitizeImageUrl } from "../../utils/telemetry";
 import { getTeamLogo } from "../../config/cdn";
 
 export type {
@@ -64,7 +65,6 @@ export interface AutonomousDirectorState {
   gridCars: GridCarEntry[];
 }
 
-// Battle tuning — single source of truth.
 const BATTLE_TRIGGER_GAP = 1.2;
 const BATTLE_SUSTAIN_GAP = 1.5;
 const BATTLE_DURATION_MS = 20000;
@@ -72,7 +72,7 @@ const BATTLE_COOLDOWN_MS = 15000;
 const BATTLE_SCAN_DEPTH = 8;
 const EVENT_TTL_MS = 8000;
 const PIT_HOLD_MS = 5000;
-
+const YELLOW_ALERT_TTL_MS = 15000;
 const P1_HOLD_MS = 20000;
 const REST_HOLD_MS = 15000;
 
@@ -90,18 +90,43 @@ interface PitEntryRecord {
   duration?: number;
 }
 
+/**
+ * Holds a transient broadcast event that automatically clears after ttlMs with a single timer.
+ */
+function useExpiringState<T>(ttlMs = EVENT_TTL_MS): [T | null, (value: T | null) => void] {
+  const [entry, setEntry] = useState<{ value: T; expiresAt: number } | null>(null);
+
+  const setValue = useCallback(
+    (value: T | null) => {
+      setEntry(value === null ? null : { value, expiresAt: Date.now() + ttlMs });
+    },
+    [ttlMs]
+  );
+
+  useEffect(() => {
+    if (!entry) return;
+    const remaining = entry.expiresAt - Date.now();
+    if (remaining <= 0) {
+      setEntry(null);
+      return;
+    }
+    const timer = setTimeout(() => setEntry(null), remaining);
+    return () => clearTimeout(timer);
+  }, [entry]);
+
+  return [entry ? entry.value : null, setValue];
+}
+
 function computeBattleTitle(leader: TowerDriverEntry, chaser: TowerDriverEntry): string {
   if (leader.carClass && leader.carClass === chaser.carClass) {
-    if (leader.position === 1) return "BATTLE FOR THE LEAD";
-    return `BATTLE FOR ${leader.carClass} LEAD`;
+    return leader.position === 1 ? "BATTLE FOR THE LEAD" : `BATTLE FOR ${leader.carClass} LEAD`;
   }
-  if (leader.position === 1) return "BATTLE FOR THE LEAD";
-  return `BATTLE FOR P${leader.position}`;
+  return leader.position === 1 ? "BATTLE FOR THE LEAD" : `BATTLE FOR P${leader.position}`;
 }
 
 function buildBattleEntry(
   leader: TowerDriverEntry,
-  chaser: BattleDriver extends never ? never : TowerDriverEntry,
+  chaser: TowerDriverEntry,
   posFrame: CarPosRow[],
   unit: "km/h" | "mph"
 ) {
@@ -117,7 +142,7 @@ function buildBattleEntry(
       firstName: p1Names.firstName,
       lastName: p1Names.lastName,
       team: leader.team,
-      teamLogoUrl: getTeamLogo(leader.team),
+      teamLogoUrl: leader.teamLogoUrl || getTeamLogo(leader.team),
       color: leader.color,
       speed: Math.round((p1?.speed ?? 0) * mult),
       gap: 0,
@@ -129,7 +154,7 @@ function buildBattleEntry(
       firstName: p2Names.firstName,
       lastName: p2Names.lastName,
       team: chaser.team,
-      teamLogoUrl: getTeamLogo(chaser.team),
+      teamLogoUrl: chaser.teamLogoUrl || getTeamLogo(chaser.team),
       color: chaser.color,
       speed: Math.round((p2?.speed ?? 0) * mult),
       gap: chaser.interval,
@@ -146,14 +171,11 @@ export function useAutonomousDirector(
   posFrame: CarPosRow[],
   params: DirectorParams
 ): AutonomousDirectorState {
-  const [tick, setTick] = useState(0);
-
-  // 1. Manual focus: URL param wins, then server broadcast_focus.
   const serverFocus = raceState?.broadcast_focus ?? raceState?.focus ?? null;
   const effectiveFocus =
-    params.focus !== null && params.focus !== undefined && params.focus > 0
+    params.focus && params.focus > 0
       ? params.focus
-      : serverFocus !== null && serverFocus !== undefined && serverFocus > 0
+      : serverFocus && serverFocus > 0
         ? serverFocus
         : null;
 
@@ -162,15 +184,13 @@ export function useAutonomousDirector(
     ? `MANUAL OVERRIDE (Car #${effectiveFocus})`
     : "AUTO DIRECTOR (Active)";
 
-  // ─── P6: COCKPIT FOCUS ROTATION ─────────────────────────────────
+  // ─── P6: COCKPIT FOCUS ROTATION (event-scheduled, zero idle polling) ─
   const [rotationIndex, setRotationIndex] = useState(0);
-  const stageStartTimeRef = useRef(Date.now());
   const prevEffectiveFocusRef = useRef<number | null>(effectiveFocus);
 
   useEffect(() => {
     if (prevEffectiveFocusRef.current !== null && effectiveFocus === null) {
       setRotationIndex(0);
-      stageStartTimeRef.current = Date.now();
     }
     prevEffectiveFocusRef.current = effectiveFocus;
   }, [effectiveFocus]);
@@ -187,9 +207,7 @@ export function useAutonomousDirector(
       }
     }
     if (raceState?.session_mode === "endurance" && raceState?.endurance_state?.class_leaders) {
-      const leadersObj = raceState.endurance_state.class_leaders;
-      for (const className of Object.keys(leadersObj)) {
-        const carNum = leadersObj[className];
+      for (const carNum of Object.values(raceState.endurance_state.class_leaders) as number[]) {
         if (carNum && !added.has(carNum)) {
           const cls = towerDrivers.find((d) => d.number === carNum);
           if (cls) {
@@ -202,49 +220,41 @@ export function useAutonomousDirector(
     return roster.length > 0 ? roster : towerDrivers.slice(0, 1);
   }, [towerDrivers, raceState?.session_mode, raceState?.endurance_state?.class_leaders]);
 
+  const rosterLength = rotationRoster.length;
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTick((t) => (t + 1) % 100000);
-    }, 100);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    if (isManualOverride || rotationRoster.length <= 1) return;
-    const currentIndex = rotationIndex % rotationRoster.length;
-    const targetDurationMs = currentIndex === 0 ? P1_HOLD_MS : REST_HOLD_MS;
-    const now = Date.now();
-    if (now - stageStartTimeRef.current >= targetDurationMs) {
-      setRotationIndex((prev) => (prev + 1) % rotationRoster.length);
-      stageStartTimeRef.current = now;
-    }
-  }, [tick, isManualOverride, rotationRoster.length, rotationIndex, rotationRoster]);
+    if (isManualOverride || rosterLength <= 1) return;
+    const currentIdx = rotationIndex % rosterLength;
+    const delayMs = currentIdx === 0 ? P1_HOLD_MS : REST_HOLD_MS;
+    const timer = setTimeout(() => {
+      setRotationIndex((prev) => (prev + 1) % rosterLength);
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [isManualOverride, rosterLength, rotationIndex]);
 
   const cockpitFocusDriver = useMemo<TowerDriverEntry | null>(() => {
     if (towerDrivers.length === 0) return null;
     if (isManualOverride && effectiveFocus) {
-      const matched = towerDrivers.find((d) => d.number === effectiveFocus);
-      if (matched) return matched;
-      return {
-        number: effectiveFocus,
-        name: `CAR #${effectiveFocus}`,
-        team: "OVERRIDE",
-        color: "#E10600",
-        position: 1,
-        gap: 0,
-        interval: 0,
-        lastLap: 0,
-        bestLap: null,
-        inPit: false,
-        posChange: 0,
-      };
+      return (
+        towerDrivers.find((d) => d.number === effectiveFocus) ?? {
+          number: effectiveFocus,
+          name: `CAR #${effectiveFocus}`,
+          team: "OVERRIDE",
+          color: "#E10600",
+          position: 1,
+          gap: 0,
+          interval: 0,
+          lastLap: 0,
+          bestLap: null,
+          inPit: false,
+          posChange: 0,
+        }
+      );
     }
     if (rotationRoster.length === 0) return towerDrivers[0] || null;
-    const safeIndex = rotationIndex % rotationRoster.length;
-    return rotationRoster[safeIndex] || towerDrivers[0] || null;
+    return rotationRoster[rotationIndex % rotationRoster.length] || towerDrivers[0] || null;
   }, [towerDrivers, isManualOverride, effectiveFocus, rotationRoster, rotationIndex]);
 
-  // ─── P2: PIT DETECTION (effect + state, no memo side-effects) ───
+  // ─── P2: PIT DETECTION & SCHEDULED COMPLETION EXPIRY ────────────
   const [pitRecords, setPitRecords] = useState<Map<number, PitEntryRecord>>(new Map());
   const inPitKey = useMemo(() => {
     const s = new Set<number>();
@@ -264,15 +274,10 @@ export function useAutonomousDirector(
       const next = new Map(prev);
       let changed = false;
       current.forEach((num) => {
-        if (!next.has(num)) {
+        const rec = next.get(num);
+        if (!rec || rec.isCompleted) {
           next.set(num, { startTime: now, isCompleted: false });
           changed = true;
-        } else {
-          const rec = next.get(num)!;
-          if (rec.isCompleted) {
-            next.set(num, { startTime: now, isCompleted: false });
-            changed = true;
-          }
         }
       });
       next.forEach((rec, num) => {
@@ -286,15 +291,35 @@ export function useAutonomousDirector(
           changed = true;
         }
       });
-      next.forEach((rec, num) => {
-        if (rec.isCompleted && rec.completedAt && now - rec.completedAt > PIT_HOLD_MS) {
-          next.delete(num);
-          changed = true;
-        }
-      });
       return changed ? next : prev;
     });
-  }, [inPitKey, tick]);
+  }, [inPitKey]);
+
+  useEffect(() => {
+    let earliestExpiry = Infinity;
+    pitRecords.forEach((rec) => {
+      if (rec.isCompleted && rec.completedAt) {
+        earliestExpiry = Math.min(earliestExpiry, rec.completedAt + PIT_HOLD_MS);
+      }
+    });
+    if (!Number.isFinite(earliestExpiry)) return;
+    const delay = Math.max(0, earliestExpiry - Date.now());
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setPitRecords((prev) => {
+        const next = new Map(prev);
+        let changed = false;
+        next.forEach((rec, num) => {
+          if (rec.isCompleted && rec.completedAt && now - rec.completedAt >= PIT_HOLD_MS) {
+            next.delete(num);
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [pitRecords]);
 
   const { activeInPitCars, activePitStop } = useMemo(() => {
     const list: PitCardData[] = [];
@@ -306,7 +331,7 @@ export function useAutonomousDirector(
         driverName: driver?.name || `CAR #${num}`,
         lastName: names.lastName || `CAR ${num}`,
         team: driver?.team || "PIT CREW",
-        teamLogoUrl: getTeamLogo(driver?.team),
+        teamLogoUrl: driver?.teamLogoUrl || getTeamLogo(driver?.team),
         color: driver?.color || "#E10600",
         carClass: driver?.carClass,
         startTime: record.startTime,
@@ -331,71 +356,76 @@ export function useAutonomousDirector(
     return { activeInPitCars: list, activePitStop: single };
   }, [pitRecords, towerDrivers]);
 
-  // ─── P3: LEADER CHANGE (effect + state, no memo side-effects) ───
-  const [leaderChangeEvent, setLeaderChangeEvent] = useState<{
-    data: LowerThirdEventData;
-    expiresAt: number;
-  } | null>(null);
+  // ─── P3/P4: TRANSIENT EVENTS WITH SINGLE-TIMER EXPIRY ───────────
+  const [leaderChangeData, setLeaderChangeData] = useExpiringState<LowerThirdEventData>();
+  const [driverSwapState, setDriverSwapState] = useExpiringState<{
+    swapData: DriverSwapData;
+    eventData: LowerThirdEventData;
+  }>();
+  const [fastestLapState, setFastestLapState] = useExpiringState<{
+    popupData: FastestLapPopupData;
+    eventData: LowerThirdEventData;
+  }>();
+  const [pitExitData, setPitExitData] = useExpiringState<LowerThirdEventData>();
+
   const prevLeaderNumberRef = useRef<number | null>(null);
   const lastLeaderChangeTimeRef = useRef<number>(0);
+  const prevActiveDriversRef = useRef<Map<number, string>>(new Map());
+  const prevFastestLapTimeRef = useRef<number | null>(null);
+  const prevCompletedPitsRef = useRef<Map<number, number>>(new Map());
+  const battleCooldownsRef = useRef<Map<string, number>>(new Map());
 
+  // Reset tracking refs on session mode switch or full race reset
+  const sessionMode = raceState?.session_mode;
+  const raceStatus = raceState?.race_state;
+  useEffect(() => {
+    prevLeaderNumberRef.current = null;
+    lastLeaderChangeTimeRef.current = 0;
+    prevActiveDriversRef.current.clear();
+    prevFastestLapTimeRef.current = null;
+    prevCompletedPitsRef.current.clear();
+    battleCooldownsRef.current.clear();
+  }, [sessionMode]);
+
+  useEffect(() => {
+    if (raceStatus === "PreRace" || towerDrivers.length === 0) {
+      prevLeaderNumberRef.current = null;
+      prevFastestLapTimeRef.current = null;
+      battleCooldownsRef.current.clear();
+    }
+  }, [raceStatus, towerDrivers.length]);
+
+  // Leader change detection
   useEffect(() => {
     if (towerDrivers.length === 0) return;
     const leader = towerDrivers[0];
-    const leaderNum = leader.number;
     const now = Date.now();
-
     if (
       prevLeaderNumberRef.current !== null &&
-      prevLeaderNumberRef.current !== leaderNum &&
+      prevLeaderNumberRef.current !== leader.number &&
       !leader.inPit &&
       now - lastLeaderChangeTimeRef.current >= 3000
     ) {
       const names = splitDriverName(leader.name);
-      setLeaderChangeEvent({
-        data: {
-          number: leader.number,
-          firstName: names.firstName,
-          lastName: names.lastName,
-          team: leader.team,
-          teamLogoUrl: getTeamLogo(leader.team),
-          color: leader.color || "#c00",
-          carClass: leader.carClass,
-          eventTag: "NEW RACE LEADER",
-          subtext: "CURRENT P1",
-        },
-        expiresAt: now + EVENT_TTL_MS,
+      setLeaderChangeData({
+        number: leader.number,
+        firstName: names.firstName,
+        lastName: names.lastName,
+        team: leader.team,
+        teamLogoUrl: leader.teamLogoUrl || getTeamLogo(leader.team),
+        color: leader.color || "#c00",
+        carClass: leader.carClass,
+        eventTag: "NEW RACE LEADER",
+        subtext: "CURRENT P1",
       });
       lastLeaderChangeTimeRef.current = now;
     }
-    prevLeaderNumberRef.current = leaderNum;
-  }, [towerDrivers]);
+    prevLeaderNumberRef.current = leader.number;
+  }, [towerDrivers, setLeaderChangeData]);
 
+  // Driver swap detection (endurance only)
   useEffect(() => {
-    if (!leaderChangeEvent) return;
-    const remaining = leaderChangeEvent.expiresAt - Date.now();
-    if (remaining <= 0) {
-      setLeaderChangeEvent(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setLeaderChangeEvent(null);
-    }, remaining);
-    return () => clearTimeout(timer);
-  }, [leaderChangeEvent, tick]);
-
-  // ─── P3: DRIVER SWAP DETECTION (endurance only) ─────────────────
-  const [driverSwapState, setDriverSwapState] = useState<{
-    swapData: DriverSwapData;
-    eventData: LowerThirdEventData;
-    expiresAt: number;
-  } | null>(null);
-  const prevActiveDriversRef = useRef<Map<number, string>>(new Map());
-
-  useEffect(() => {
-    if (raceState?.session_mode !== "endurance" || !Array.isArray(raceState?.endurance_state?.cars)) {
-      return;
-    }
+    if (sessionMode !== "endurance" || !Array.isArray(raceState?.endurance_state?.cars)) return;
     const now = Date.now();
     for (const car of raceState.endurance_state.cars) {
       const carNum = car.car_number;
@@ -418,46 +448,25 @@ export function useAutonomousDirector(
             firstName: driverNames.firstName,
             lastName: driverNames.lastName,
             team: car.team_name || "TEAM",
-            teamLogoUrl: getTeamLogo(car.team_name),
+            teamLogoUrl: sanitizeImageUrl(car.logo_url || getTeamLogo(car.team_name)),
             color: car.color || "#06b6d4",
             carClass: car.car_class,
             eventTag: "DRIVER CHANGE",
             subtext: `IN: ${currentDriver} / OUT: ${prevDriver}`,
           },
-          expiresAt: now + EVENT_TTL_MS,
         });
       }
-      if (currentDriver) {
-        prevActiveDriversRef.current.set(carNum, currentDriver);
-      }
+      if (currentDriver) prevActiveDriversRef.current.set(carNum, currentDriver);
     }
-  }, [raceState?.session_mode, raceState?.endurance_state?.cars]);
+  }, [sessionMode, raceState?.endurance_state?.cars, setDriverSwapState]);
 
-  useEffect(() => {
-    if (!driverSwapState) return;
-    const remaining = driverSwapState.expiresAt - Date.now();
-    if (remaining <= 0) {
-      setDriverSwapState(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setDriverSwapState(null);
-    }, remaining);
-    return () => clearTimeout(timer);
-  }, [driverSwapState, tick]);
-
-  // ─── P4: FASTEST LAP DETECTION ──────────────────────────────────
-  const [fastestLapState, setFastestLapState] = useState<{
-    popupData: FastestLapPopupData;
-    eventData: LowerThirdEventData;
-    expiresAt: number;
-  } | null>(null);
-  const prevFastestLapTimeRef = useRef<number | null>(null);
-
+  // Fastest lap detection
   useEffect(() => {
     const currentBest = raceState?.overall_fastest_lap;
-    if (typeof currentBest !== "number" || currentBest <= 0) return;
-    const now = Date.now();
+    if (typeof currentBest !== "number" || currentBest <= 0) {
+      prevFastestLapTimeRef.current = null;
+      return;
+    }
     if (prevFastestLapTimeRef.current !== null && currentBest < prevFastestLapTimeRef.current) {
       const holderName = raceState?.fastest_lap_holder || "OVERALL BEST";
       const driver = towerDrivers.find(
@@ -477,119 +486,53 @@ export function useAutonomousDirector(
           firstName: lapNames.firstName,
           lastName: lapNames.lastName,
           team: driver?.team || "",
-          teamLogoUrl: getTeamLogo(driver?.team),
+          teamLogoUrl: driver?.teamLogoUrl || getTeamLogo(driver?.team),
           color: driver?.color || "#9333ea",
           carClass: driver?.carClass,
           eventTag: "FASTEST LAP",
           subtext: formatLapTime(currentBest),
         },
-        expiresAt: now + EVENT_TTL_MS,
       });
     }
     prevFastestLapTimeRef.current = currentBest;
-  }, [raceState?.overall_fastest_lap, raceState?.fastest_lap_holder, towerDrivers]);
+  }, [raceState?.overall_fastest_lap, raceState?.fastest_lap_holder, towerDrivers, setFastestLapState]);
 
+  // Pit exit detection
   useEffect(() => {
-    if (!fastestLapState) return;
-    const remaining = fastestLapState.expiresAt - Date.now();
-    if (remaining <= 0) {
-      setFastestLapState(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setFastestLapState(null);
-    }, remaining);
-    return () => clearTimeout(timer);
-  }, [fastestLapState, tick]);
-
-  // ─── PIT EXIT / REJOIN DETECTION ────────────────────────────────
-  const [pitExitEvent, setPitExitEvent] = useState<{
-    data: LowerThirdEventData;
-    expiresAt: number;
-  } | null>(null);
-  const prevCompletedPitsRef = useRef<Map<number, number>>(new Map());
-
-  useEffect(() => {
-    const now = Date.now();
     for (const [num, rec] of pitRecords.entries()) {
       if (rec.isCompleted && rec.completedAt) {
-        const lastHandled = prevCompletedPitsRef.current.get(num);
-        if (lastHandled !== rec.completedAt) {
+        if (prevCompletedPitsRef.current.get(num) !== rec.completedAt) {
           prevCompletedPitsRef.current.set(num, rec.completedAt);
           const driver = towerDrivers.find((d) => d.number === num);
           const names = splitDriverName(driver?.name || `CAR ${num}`);
           const durationSec = rec.duration ?? Math.max(0, (rec.completedAt - rec.startTime) / 1000);
           const posStr = driver ? `P${driver.position}` : "";
           const classStr = driver?.carClass ? ` (${driver.carClass})` : "";
-          setPitExitEvent({
-            data: {
-              number: num,
-              firstName: names.firstName,
-              lastName: names.lastName,
-              team: driver?.team || "PIT CREW",
-              teamLogoUrl: getTeamLogo(driver?.team),
-              color: driver?.color || "#10b981",
-              carClass: driver?.carClass,
-              eventTag: "PIT EXIT",
-              subtext: `STOP: ${durationSec.toFixed(1)}s • REJOINED ${posStr}${classStr}`,
-            },
-            expiresAt: now + EVENT_TTL_MS,
+          setPitExitData({
+            number: num,
+            firstName: names.firstName,
+            lastName: names.lastName,
+            team: driver?.team || "PIT CREW",
+            teamLogoUrl: driver?.teamLogoUrl || getTeamLogo(driver?.team),
+            color: driver?.color || "#10b981",
+            carClass: driver?.carClass,
+            eventTag: "PIT EXIT",
+            subtext: `STOP: ${durationSec.toFixed(1)}s • REJOINED ${posStr}${classStr}`,
           });
         }
       }
     }
-  }, [pitRecords, towerDrivers]);
+  }, [pitRecords, towerDrivers, setPitExitData]);
 
-  useEffect(() => {
-    if (!pitExitEvent) return;
-    const remaining = pitExitEvent.expiresAt - Date.now();
-    if (remaining <= 0) {
-      setPitExitEvent(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      setPitExitEvent(null);
-    }, remaining);
-    return () => clearTimeout(timer);
-  }, [pitExitEvent, tick]);
+  const lowerThirdEventData =
+    leaderChangeData ??
+    driverSwapState?.eventData ??
+    pitExitData ??
+    fastestLapState?.eventData ??
+    null;
 
-  const lowerThirdEventData = useMemo<LowerThirdEventData | null>(() => {
-    const now = Date.now();
-    if (leaderChangeEvent && now < leaderChangeEvent.expiresAt) {
-      return leaderChangeEvent.data;
-    }
-    if (driverSwapState && now < driverSwapState.expiresAt) {
-      return driverSwapState.eventData;
-    }
-    if (pitExitEvent && now < pitExitEvent.expiresAt) {
-      return pitExitEvent.data;
-    }
-    if (fastestLapState && now < fastestLapState.expiresAt) {
-      return fastestLapState.eventData;
-    }
-    return null;
-  }, [leaderChangeEvent, driverSwapState, pitExitEvent, fastestLapState]);
-
-  // ─── P5: BATTLE ENGINE (effect + state, no memo side-effects) ───
-  const [activeBattleSession, setActiveBattleSession] = useState<ActiveBattleSession | null>(() => {
-    if (!params.showBattle || towerDrivers.length < 2) return null;
-    const now = Date.now();
-    for (let i = 0; i < Math.min(BATTLE_SCAN_DEPTH, towerDrivers.length - 1); i++) {
-      const leader = towerDrivers[i];
-      const chaser = towerDrivers[i + 1];
-      const gap = chaser.interval;
-      if (gap > 0 && gap <= BATTLE_TRIGGER_GAP && !leader.inPit && !chaser.inPit) {
-        return {
-          key: `${leader.number}-${chaser.number}`,
-          leaderNumber: leader.number,
-          chaserNumber: chaser.number,
-          startTime: now,
-        };
-      }
-    }
-    return null;
-  });
-  const battleCooldownsRef = useRef<Map<string, number>>(new Map());
+  // ─── P5: BATTLE ENGINE WITH SCHEDULED DURATION EXPIRY ───────────
+  const [activeBattleSession, setActiveBattleSession] = useState<ActiveBattleSession | null>(null);
 
   useEffect(() => {
     if (!params.showBattle || towerDrivers.length < 2) {
@@ -599,19 +542,17 @@ export function useAutonomousDirector(
     const now = Date.now();
 
     if (activeBattleSession) {
-      const session = activeBattleSession;
-      let shouldEnd = false;
-      if (now - session.startTime >= BATTLE_DURATION_MS) {
-        shouldEnd = true;
-      } else {
-        const leader = towerDrivers.find((d) => d.number === session.leaderNumber);
-        const chaser = towerDrivers.find((d) => d.number === session.chaserNumber);
-        if (!leader || !chaser || leader.inPit || chaser.inPit || chaser.interval > BATTLE_SUSTAIN_GAP) {
-          shouldEnd = true;
-        }
-      }
+      const leader = towerDrivers.find((d) => d.number === activeBattleSession.leaderNumber);
+      const chaser = towerDrivers.find((d) => d.number === activeBattleSession.chaserNumber);
+      const shouldEnd =
+        now - activeBattleSession.startTime >= BATTLE_DURATION_MS ||
+        !leader ||
+        !chaser ||
+        leader.inPit ||
+        chaser.inPit ||
+        chaser.interval > BATTLE_SUSTAIN_GAP;
       if (shouldEnd) {
-        battleCooldownsRef.current.set(session.key, now + BATTLE_COOLDOWN_MS);
+        battleCooldownsRef.current.set(activeBattleSession.key, now + BATTLE_COOLDOWN_MS);
         setActiveBattleSession(null);
       }
       return;
@@ -620,11 +561,9 @@ export function useAutonomousDirector(
     for (let i = 0; i < Math.min(BATTLE_SCAN_DEPTH, towerDrivers.length - 1); i++) {
       const leader = towerDrivers[i];
       const chaser = towerDrivers[i + 1];
-      const gap = chaser.interval;
-      if (gap > 0 && gap <= BATTLE_TRIGGER_GAP && !leader.inPit && !chaser.inPit) {
+      if (chaser.interval > 0 && chaser.interval <= BATTLE_TRIGGER_GAP && !leader.inPit && !chaser.inPit) {
         const battleKey = `${leader.number}-${chaser.number}`;
-        const cooldownUntil = battleCooldownsRef.current.get(battleKey) || 0;
-        if (now >= cooldownUntil) {
+        if (now >= (battleCooldownsRef.current.get(battleKey) || 0)) {
           setActiveBattleSession({
             key: battleKey,
             leaderNumber: leader.number,
@@ -635,7 +574,17 @@ export function useAutonomousDirector(
         }
       }
     }
-  }, [towerDrivers, params.showBattle, tick, activeBattleSession]);
+  }, [towerDrivers, params.showBattle, activeBattleSession]);
+
+  useEffect(() => {
+    if (!activeBattleSession) return;
+    const remaining = Math.max(0, BATTLE_DURATION_MS - (Date.now() - activeBattleSession.startTime));
+    const timer = setTimeout(() => {
+      battleCooldownsRef.current.set(activeBattleSession.key, Date.now() + BATTLE_COOLDOWN_MS);
+      setActiveBattleSession(null);
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [activeBattleSession]);
 
   const activeBattle = useMemo(() => {
     if (!params.showBattle || !activeBattleSession || towerDrivers.length < 2) return null;
@@ -645,17 +594,18 @@ export function useAutonomousDirector(
     return buildBattleEntry(leader, chaser, posFrame, params.unit);
   }, [activeBattleSession, towerDrivers, posFrame, params.showBattle, params.unit]);
 
-  // ─── P1: RACE CONTROL BANNERS ───────────────────────────────────
+  // ─── P1: RACE CONTROL BANNERS & YELLOW ALERT EXPIRY ─────────────
   const flags = raceState?.flags || {};
   const seqStartTime =
     raceState?.flag_events?.sequence_start_time || raceState?.sequence_start_time || 0;
 
   const activeGiveBack = useMemo(() => {
-    const telems = Array.isArray(raceState?.drivers_telemetry)
-      ? raceState.drivers_telemetry
-      : [];
+    const telems = Array.isArray(raceState?.drivers_telemetry) ? raceState.drivers_telemetry : [];
     const gbTelem = telems.find(
-      (t: any) => t.give_back_active && typeof t.give_back_remaining_seconds === "number" && t.give_back_remaining_seconds > 0
+      (t: any) =>
+        t.give_back_active &&
+        typeof t.give_back_remaining_seconds === "number" &&
+        t.give_back_remaining_seconds > 0
     );
     if (gbTelem) {
       return {
@@ -670,7 +620,10 @@ export function useAutonomousDirector(
       ? raceState.endurance_state.cars
       : [];
     const gbEndCar = endCars.find(
-      (c: any) => c.give_back_active && typeof c.give_back_remaining_seconds === "number" && c.give_back_remaining_seconds > 0
+      (c: any) =>
+        c.give_back_active &&
+        typeof c.give_back_remaining_seconds === "number" &&
+        c.give_back_remaining_seconds > 0
     );
     if (gbEndCar) {
       return {
@@ -683,19 +636,34 @@ export function useAutonomousDirector(
     return null;
   }, [raceState?.drivers_telemetry, raceState?.endurance_state?.cars]);
 
-  const recentYellowAlert = useMemo(() => {
+  const newestYellowAlert = useMemo(() => {
     if (!Array.isArray(raceState?.yellow_alerts) || raceState.yellow_alerts.length === 0) {
       return null;
     }
-    const alerts = raceState.yellow_alerts;
-    const nowSec = Date.now() / 1000;
-    const sorted = [...alerts].sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0));
-    const newest = sorted[0];
-    if (newest && (!newest.timestamp || nowSec - newest.timestamp <= 15)) {
-      return newest;
+    return [...raceState.yellow_alerts].sort((a: any, b: any) => (b.timestamp || 0) - (a.timestamp || 0))[0] ?? null;
+  }, [raceState?.yellow_alerts]);
+
+  const [yellowAlertActive, setYellowAlertActive] = useState(false);
+  useEffect(() => {
+    if (!newestYellowAlert) {
+      setYellowAlertActive(false);
+      return;
     }
-    return null;
-  }, [raceState?.yellow_alerts, tick]);
+    if (!newestYellowAlert.timestamp) {
+      setYellowAlertActive(true);
+      return;
+    }
+    const remainingMs = newestYellowAlert.timestamp * 1000 + YELLOW_ALERT_TTL_MS - Date.now();
+    if (remainingMs <= 0) {
+      setYellowAlertActive(false);
+      return;
+    }
+    setYellowAlertActive(true);
+    const timer = setTimeout(() => setYellowAlertActive(false), remainingMs);
+    return () => clearTimeout(timer);
+  }, [newestYellowAlert]);
+
+  const recentYellowAlert = yellowAlertActive ? newestYellowAlert : null;
 
   const isP1Active = Boolean(
     seqStartTime > 0 ||
@@ -747,8 +715,7 @@ export function useAutonomousDirector(
       const p = raceState.active_penalty;
       const pType = (p.penalty_type || "").toUpperCase();
       const infringement = (p.infringement || "").toUpperCase();
-      const isJumpStart = infringement.includes("JUMP START");
-      if (isJumpStart) {
+      if (infringement.includes("JUMP START")) {
         return {
           type: "penalty",
           title: "SAMF STEWARDS: FALSE START DETECTED",
@@ -837,16 +804,16 @@ export function useAutonomousDirector(
   // ─── STARTING GRID COMPUTATION ──────────────────────────────────
   const gridCars = useMemo<GridCarEntry[]>(() => {
     if (!raceState) return [];
-    if (raceState.session_mode === "endurance" && raceState.endurance_state?.cars) {
-      const endCars = raceState.endurance_state.cars || [];
-      return endCars
+    if (raceState.session_mode === "endurance" && Array.isArray(raceState.endurance_state?.cars)) {
+      return raceState.endurance_state.cars
         .map((c: any, idx: number) => {
+          const fallbackDrivers = [c.driver_1, c.driver_2, c.driver_3].filter(Boolean);
           const rawDrivers: string[] =
             Array.isArray(c.drivers) && c.drivers.length > 0
               ? c.drivers
-              : [c.driver_1, c.driver_2, c.driver_3].filter(Boolean).length > 0
-              ? [c.driver_1, c.driver_2, c.driver_3].filter(Boolean)
-              : [c.active_driver || c.team_name || `Driver #${c.car_number}`];
+              : fallbackDrivers.length > 0
+                ? fallbackDrivers
+                : [c.active_driver || c.team_name || `Driver #${c.car_number}`];
 
           const rawPhotos: string[] =
             Array.isArray(c.driver_photos) && c.driver_photos.length > 0
@@ -857,32 +824,26 @@ export function useAutonomousDirector(
             number: c.car_number,
             position: c.grid_position || idx + 1,
             team: c.team_name || "TEAM",
-            teamLogoUrl: c.logo_url || getTeamLogo(c.team_name),
+            teamLogoUrl: sanitizeImageUrl(c.logo_url || getTeamLogo(c.team_name)),
             color: c.color || "#e10600",
             carClass: c.car_class,
             drivers: rawDrivers.map((dName, dIdx) => ({
               name: dName,
-              photoUrl: rawPhotos[dIdx] || "",
+              photoUrl: sanitizeImageUrl(rawPhotos[dIdx] || ""),
             })),
           };
         })
         .sort((a: GridCarEntry, b: GridCarEntry) => a.position - b.position);
     }
 
-    const sprDrivers = raceState.drivers || [];
-    return sprDrivers
+    return (raceState.drivers || [])
       .map((d: any, idx: number) => ({
         number: d.number,
         position: d.grid_position || idx + 1,
         team: d.team || "TEAM",
-        teamLogoUrl: getTeamLogo(d.team),
+        teamLogoUrl: sanitizeImageUrl(getTeamLogo(d.team)),
         color: d.color || "#e10600",
-        drivers: [
-          {
-            name: d.name,
-            photoUrl: d.photo_url || "",
-          },
-        ],
+        drivers: [{ name: d.name, photoUrl: sanitizeImageUrl(d.photo_url || "") }],
       }))
       .sort((a: GridCarEntry, b: GridCarEntry) => a.position - b.position);
   }, [raceState]);
@@ -903,9 +864,8 @@ export function useAutonomousDirector(
   let activePriorityLevel: "P1" | "P2" | "P3" | "P4" | "P5" | "P6" = "P6";
   if (isP1Active) activePriorityLevel = "P1";
   else if (activeInPitCars.length > 0) activePriorityLevel = "P2";
-  else if (driverSwapState) activePriorityLevel = "P3";
+  else if (driverSwapState || lowerThirdEventData) activePriorityLevel = "P3";
   else if (fastestLapState) activePriorityLevel = "P4";
-  else if (lowerThirdEventData) activePriorityLevel = "P3";
   else if (activeBattle) activePriorityLevel = "P5";
 
   return {

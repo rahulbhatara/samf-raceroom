@@ -15,7 +15,7 @@ export interface BaseWebSocketOptions {
 
 export class BaseWebSocket {
   protected ws: WebSocket | null = null;
-  protected reconnectTimeout: any = null;
+  protected reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   protected currentReconnectInterval: number;
   protected baseReconnectInterval: number;
   protected maxReconnectInterval: number;
@@ -39,7 +39,7 @@ export class BaseWebSocket {
     const host =
       typeof window !== "undefined" && window.location.host
         ? window.location.host
-        : "localhost:6767";
+        : "localhost:3000";
 
     const query = role ? `?role=${encodeURIComponent(role)}` : "";
     return `${protocol}//${host}${path}${query}`;
@@ -47,6 +47,10 @@ export class BaseWebSocket {
 
   public connect(): void {
     this.isIntentionallyClosed = false;
+    if (this.reconnectTimeout !== null) {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = null;
+    }
     if (
       this.ws &&
       (this.ws.readyState === WebSocket.OPEN ||
@@ -57,19 +61,24 @@ export class BaseWebSocket {
 
     try {
       this.notifyStatus("reconnecting");
-      this.ws = new WebSocket(this.url);
+      const socket = new WebSocket(this.url);
+      this.ws = socket;
 
-      this.ws.onopen = () => {
+      socket.onopen = () => {
+        if (this.ws !== socket) return;
         this.currentReconnectInterval = this.baseReconnectInterval;
         this.notifyStatus("connected");
         this.options.onOpen?.();
       };
 
-      this.ws.onmessage = (event: MessageEvent) => {
-        this.handleMessage(event.data);
+      socket.onmessage = (event: MessageEvent) => {
+        if (this.ws !== socket) return;
+        this.handleMessage(String(event.data));
       };
 
-      this.ws.onclose = (event: CloseEvent) => {
+      socket.onclose = (event: CloseEvent) => {
+        if (this.ws !== socket) return;
+        this.ws = null;
         this.notifyStatus("disconnected");
         this.options.onClose?.();
         if (!this.isIntentionallyClosed && event.code !== 1000) {
@@ -77,10 +86,15 @@ export class BaseWebSocket {
         }
       };
 
-      this.ws.onerror = (err: Event) => {
+      socket.onerror = (err: Event) => {
+        if (this.ws !== socket) return;
         this.notifyStatus("disconnected");
         this.options.onError?.(err);
-        this.ws?.close();
+        try {
+          socket.close();
+        } catch {
+          // ignore close errors
+        }
       };
     } catch {
       this.notifyStatus("disconnected");
@@ -97,7 +111,7 @@ export class BaseWebSocket {
     }
   }
 
-  public send(payload: any): boolean {
+  public send(payload: unknown): boolean {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       const msg = typeof payload === "string" ? payload : JSON.stringify(payload);
       this.ws.send(msg);
@@ -108,13 +122,22 @@ export class BaseWebSocket {
 
   public disconnect(): void {
     this.isIntentionallyClosed = true;
-    if (this.reconnectTimeout) {
+    if (this.reconnectTimeout !== null) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
     if (this.ws) {
-      this.ws.close();
+      const socket = this.ws;
       this.ws = null;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onclose = null;
+      socket.onerror = null;
+      try {
+        socket.close(1000);
+      } catch {
+        // ignore close errors
+      }
     }
     this.notifyStatus("disconnected");
   }
@@ -128,7 +151,7 @@ export class BaseWebSocket {
   }
 
   protected scheduleReconnect(): void {
-    if (this.reconnectTimeout || this.isIntentionallyClosed) return;
+    if (this.reconnectTimeout !== null || this.isIntentionallyClosed) return;
     this.reconnectTimeout = setTimeout(() => {
       this.reconnectTimeout = null;
       this.currentReconnectInterval = Math.min(

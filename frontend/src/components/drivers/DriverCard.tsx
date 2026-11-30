@@ -3,6 +3,7 @@ import type { DriverState } from "../../types/race";
 import { useRaceStore } from "../../stores/raceStore";
 import { getTeamLogo, CDN_ICONS, DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
 import { getClassBadge } from "../../constants/classes";
+import { sanitizeImageUrl } from "../../utils/telemetry";
 
 interface DriverCardProps {
   driver: DriverState;
@@ -93,7 +94,7 @@ export const DriverCard: React.FC<DriverCardProps> = ({ driver, isSelected, onSe
           style={{ borderColor: `${liveryColor}50` }}
         >
           <img
-            src={driver.photo_url || DRIVER_PLACEHOLDER_URL}
+            src={sanitizeImageUrl(driver.photo_url) || DRIVER_PLACEHOLDER_URL}
             alt={driver.name}
             className="w-full h-full object-cover"
             onError={(e) => {

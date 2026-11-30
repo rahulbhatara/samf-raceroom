@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X, Sparkles, Copy, Check, Ticket } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
@@ -13,10 +13,21 @@ export const BatchSpectatorModal: React.FC = () => {
   const [createdTickets, setCreatedTickets] = useState<Array<{ id: number; token: string; color: string }>>([]);
   const [hasCopied, setHasCopied] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   if (activeModal !== "batchSpectator") return null;
 
   const handleClose = () => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     setCount(5);
     setCreatedTickets([]);
     setHasCopied(false);
@@ -50,11 +61,23 @@ export const BatchSpectatorModal: React.FC = () => {
   const handleCopyAll = () => {
     if (createdTickets.length === 0) return;
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const lines = createdTickets.map((t, idx) => `Ticket #${idx + 1}: ${t.token} -> ${origin}/scoreboard?token=${t.token}`);
-    navigator.clipboard.writeText(lines.join("\n"));
-    setHasCopied(true);
-    addToast(`Copied ${createdTickets.length} tickets to clipboard`, "success");
-    setTimeout(() => setHasCopied(false), 2500);
+    const lines = createdTickets.map(
+      (t, idx) => `Ticket #${idx + 1}: ${t.token} -> ${origin}/scoreboard?token=${encodeURIComponent(t.token)}`
+    );
+    navigator.clipboard
+      .writeText(lines.join("\n"))
+      .then(() => {
+        setHasCopied(true);
+        addToast(`Copied ${createdTickets.length} tickets to clipboard`, "success");
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          copyTimerRef.current = null;
+          setHasCopied(false);
+        }, 2500);
+      })
+      .catch(() => {
+        addToast("Failed to copy tickets to clipboard", "error");
+      });
   };
 
   return (

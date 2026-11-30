@@ -4,6 +4,7 @@ import { api, type TeamItem } from "../../services/api";
 import { useRaceStore } from "../../stores/raceStore";
 import { CDN_BASE_URL, CDN_ICONS, getTeamLogo } from "../../config/cdn";
 import { requestConfirmation } from "../../utils/dialog";
+import { sanitizeImageUrl } from "../../utils/telemetry";
 
 const PRESET_COLORS = [
   "#E10600", // F1 Red / Ferrari
@@ -82,12 +83,19 @@ export const TeamManagementPanel: React.FC = () => {
       return;
     }
 
+    const trimmedLogo = logoUrl.trim();
+    const safeLogo = trimmedLogo ? sanitizeImageUrl(trimmedLogo) : CDN_ICONS.DEFAULT_LOGO;
+    if (trimmedLogo && !safeLogo) {
+      addToast("URL logo harus diawali http(s):// atau path relatif /", "warning");
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       const formData = new FormData();
       formData.append("name", name.trim());
       formData.append("color", color);
-      formData.append("logo_url", logoUrl.trim() || CDN_ICONS.DEFAULT_LOGO);
+      formData.append("logo_url", safeLogo);
 
       if (editingTeam) {
         formData.append("team_id", String(editingTeam.id));
@@ -265,11 +273,14 @@ export const TeamManagementPanel: React.FC = () => {
             <div className="border border-zinc-800 rounded-xl p-2.5 flex items-center gap-3 bg-zinc-950/60">
               <div className="w-12 h-12 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 flex items-center justify-center shrink-0 overflow-hidden">
                 <img
-                  src={logoUrl || CDN_ICONS.DEFAULT_LOGO}
+                  src={sanitizeImageUrl(logoUrl) || CDN_ICONS.DEFAULT_LOGO}
                   alt="Preview"
                   className="w-10 h-10 object-contain drop-shadow"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = CDN_ICONS.DEFAULT_LOGO;
+                    const img = e.currentTarget;
+                    if (img.src !== CDN_ICONS.DEFAULT_LOGO) {
+                      img.src = CDN_ICONS.DEFAULT_LOGO;
+                    }
                   }}
                 />
               </div>

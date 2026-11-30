@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, Suspense, lazy } from "react";
 import { ToastContainer } from "./components/common/Toast";
+import { ConfirmModal } from "./components/modals/ConfirmModal";
 import { api } from "./services/api";
-import { useRaceStore } from "./stores/raceStore";
+import { useRaceStore, type AppRoute } from "./stores/raceStore";
 
 const AdminDashboard = lazy(() => import("./components/dashboard/AdminDashboard"));
 const DirectorDashboard = lazy(() => import("./components/director/DirectorDashboard"));
@@ -15,46 +16,38 @@ const LoginPage = lazy(() =>
   import("./components/auth/LoginPage").then((m) => ({ default: m.LoginPage }))
 );
 
-function resolveRouteFromUrl(
-  currentRoute: string
-): "obs" | "stats" | "director" | null {
-  if (currentRoute === "obs" || currentRoute === "broadcast") return "obs";
-  if (currentRoute === "statistik" || currentRoute === "stats") return "stats";
-  if (currentRoute === "director") return "director";
-
+function detectUrlRoute(): AppRoute | null {
   if (typeof window === "undefined") return null;
 
   const path = window.location.pathname;
   const params = new URLSearchParams(window.location.search);
   const hash = window.location.hash;
   const view = (params.get("view") || "").toLowerCase();
-  const wantsObs =
-    params.has("obs") || params.has("broadcast") || view === "obs" || view === "broadcast";
 
   if (
     path === "/obs" ||
     path.startsWith("/obs/") ||
     path === "/broadcast" ||
     path.startsWith("/broadcast/") ||
-    wantsObs ||
+    params.has("obs") ||
+    params.has("broadcast") ||
+    view === "obs" ||
+    view === "broadcast" ||
     hash.includes("obs") ||
     hash.includes("broadcast")
   ) {
     return "obs";
   }
 
-  const wantsStats =
-    params.has("stats") ||
-    params.has("statistik") ||
-    view === "stats" ||
-    view === "statistik";
-
   if (
     path === "/statistik" ||
     path.startsWith("/statistik/") ||
     path === "/stats" ||
     path.startsWith("/stats/") ||
-    wantsStats ||
+    params.has("stats") ||
+    params.has("statistik") ||
+    view === "stats" ||
+    view === "statistik" ||
     hash.includes("statistik") ||
     hash.includes("stats")
   ) {
@@ -71,16 +64,99 @@ function resolveRouteFromUrl(
     return "director";
   }
 
+  if (path === "/dashboard" || path.startsWith("/dashboard/")) {
+    return "dashboard";
+  }
+
+  if (path === "/login" || path.startsWith("/login/")) {
+    return "login";
+  }
+
   return null;
+}
+
+function resolveRoute(currentRoute: AppRoute): "obs" | "stats" | "director" | "dashboard" | "login" {
+  if (currentRoute === "obs" || currentRoute === "broadcast") return "obs";
+  if (currentRoute === "statistik" || currentRoute === "stats") return "stats";
+  if (currentRoute === "director") return "director";
+  if (currentRoute === "dashboard") return "dashboard";
+
+  const fromUrl = detectUrlRoute();
+  if (fromUrl === "obs" || fromUrl === "broadcast") return "obs";
+  if (fromUrl === "stats" || fromUrl === "statistik") return "stats";
+  if (fromUrl === "director") return "director";
+  return "login";
 }
 
 export const App: React.FC = () => {
   const currentRoute = useRaceStore((s) => s.currentRoute);
+  const isAuthenticated = useRaceStore((s) => s.isAuthenticated);
+  const authLoading = useRaceStore((s) => s.authLoading);
+  const setAuthLoading = useRaceStore((s) => s.setAuthLoading);
+  const setIsAuthenticated = useRaceStore((s) => s.setIsAuthenticated);
+  const setCurrentUser = useRaceStore((s) => s.setCurrentUser);
+  const setCurrentRoute = useRaceStore((s) => s.setCurrentRoute);
 
-  const resolvedRoute = useMemo(
-    () => resolveRouteFromUrl(currentRoute),
-    [currentRoute]
-  );
+  const resolvedRoute = useMemo(() => resolveRoute(currentRoute), [currentRoute]);
+  const isPublicRoute = resolvedRoute === "obs" || resolvedRoute === "stats";
+
+  // Sync browser Back/Forward navigation with store route
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = detectUrlRoute();
+      if (next) {
+        setCurrentRoute(next);
+      } else {
+        setCurrentRoute(useRaceStore.getState().isAuthenticated ? "dashboard" : "login");
+      }
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [setCurrentRoute]);
+
+  // Initial session check on mount (skipped on public OBS/Stats overlays)
+  useEffect(() => {
+    if (isPublicRoute) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const checkSession = async () => {
+      try {
+        const me = await api.getMe();
+        if (cancelled) return;
+        if (me && me.role === "admin") {
+          setCurrentUser(me);
+          const urlRoute = detectUrlRoute();
+          if (urlRoute === "director") {
+            setCurrentRoute("director");
+          } else {
+            setCurrentRoute("dashboard");
+          }
+          setIsAuthenticated(true);
+        } else {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setAuthLoading(false);
+        }
+      }
+    };
+
+    checkSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [isPublicRoute, setCurrentUser, setIsAuthenticated, setAuthLoading, setCurrentRoute]);
 
   if (resolvedRoute === "obs") {
     return (
@@ -97,33 +173,6 @@ export const App: React.FC = () => {
       </Suspense>
     );
   }
-
-  const isAuthenticated = useRaceStore((s) => s.isAuthenticated);
-  const authLoading = useRaceStore((s) => s.authLoading);
-  const setAuthLoading = useRaceStore((s) => s.setAuthLoading);
-  const setIsAuthenticated = useRaceStore((s) => s.setIsAuthenticated);
-  const setCurrentUser = useRaceStore((s) => s.setCurrentUser);
-
-  // 1. Initial Session Check on Mount
-  useEffect(() => {
-    const checkSession = async () => {
-      try {
-        const me = await api.getMe();
-        if (me && me.role === "admin") {
-          setCurrentUser(me);
-          setIsAuthenticated(true);
-        } else {
-          setIsAuthenticated(false);
-        }
-      } catch {
-        setIsAuthenticated(false);
-      } finally {
-        setAuthLoading(false);
-      }
-    };
-
-    checkSession();
-  }, [setCurrentUser, setIsAuthenticated, setAuthLoading]);
 
   if (authLoading) {
     return (
@@ -146,17 +195,11 @@ export const App: React.FC = () => {
     );
   }
 
-  if (resolvedRoute === "director") {
-    return (
-      <Suspense fallback={null}>
-        <DirectorDashboard />
-      </Suspense>
-    );
-  }
-
   return (
     <Suspense fallback={null}>
-      <AdminDashboard />
+      {resolvedRoute === "director" ? <DirectorDashboard /> : <AdminDashboard />}
+      <ConfirmModal />
+      <ToastContainer />
     </Suspense>
   );
 };

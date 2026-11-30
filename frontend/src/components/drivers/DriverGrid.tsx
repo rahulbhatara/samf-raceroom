@@ -6,6 +6,7 @@ import { DriverCard } from "./DriverCard";
 import { api } from "../../services/api";
 import { requestConfirmation } from "../../utils/dialog";
 import { getClassPriority } from "../../constants/classes";
+import { filterRosterByMode } from "../../utils/telemetry";
 
 export const DriverGrid: React.FC = () => {
   const drivers = useRaceStore((s) => s.drivers);
@@ -20,47 +21,10 @@ export const DriverGrid: React.FC = () => {
 
   const isEndurance = sessionMode === "endurance";
 
-  const displayDrivers = React.useMemo(() => {
-    const enduranceCars = Array.isArray(enduranceState?.cars) ? enduranceState.cars : [];
-    const enduranceCarNums = new Set(enduranceCars.map((c: any) => c.car_number));
-
-    const isWecDriver = (d: DriverState) => {
-      const team = d.team || "";
-      return (
-        enduranceCarNums.has(d.number) ||
-        team.includes("[HYPERCAR]") ||
-        team.includes("[GT PRO]") ||
-        team.includes("[GTPRO]") ||
-        team.includes("[LMGT3]") ||
-        team.includes("[LMP2]") ||
-        team.includes("[GT4]")
-      );
-    };
-
-    if (isEndurance) {
-      // In WEC mode: only show WEC endurance cars/drivers, hide regular sprint drivers
-      const wecFromDrivers = drivers.filter(isWecDriver);
-      const existingNums = new Set(wecFromDrivers.map((d) => d.number));
-      const missingWecCars: DriverState[] = enduranceCars
-        .filter((c: any) => !existingNums.has(c.car_number))
-        .map((c: any) => ({
-          number: c.car_number,
-          name: c.active_driver || (c.roster && c.roster[0]) || `Car #${c.car_number}`,
-          team: c.car_class ? `${c.team_name} [${c.car_class}]` : c.team_name,
-          color: c.color || "#E10600",
-          grid_position: c.grid_position || c.class_position || 1,
-          total_penalty_seconds: c.penalty_seconds || 0,
-          penalty_log: [],
-          blue_flag: Boolean(c.has_blue_flag),
-          black_flag: false,
-          give_back_warning: false,
-        }));
-      return [...wecFromDrivers, ...missingWecCars];
-    } else {
-      // In Sprint or Qualifying mode: only show regular drivers, hide WEC cars
-      return drivers.filter((d) => !isWecDriver(d));
-    }
-  }, [drivers, isEndurance, enduranceState?.cars]);
+  const displayDrivers = React.useMemo<DriverState[]>(
+    () => filterRosterByMode(drivers, sessionMode, enduranceState?.cars),
+    [drivers, sessionMode, enduranceState?.cars]
+  );
 
   const sortedDrivers = React.useMemo(() => {
     return [...displayDrivers].sort((a, b) => {
@@ -95,11 +59,13 @@ export const DriverGrid: React.FC = () => {
       addToast("Pilih salah satu driver di grid terlebih dahulu untuk diedit", "warning");
       return;
     }
-    const driverToEdit = displayDrivers.find((d) => d.number === selectedDriverNumber);
-    if (driverToEdit) {
-      setEditingDriver(driverToEdit);
-      setActiveModal("editDriver");
+    const driverToEdit = drivers.find((d) => d.number === selectedDriverNumber);
+    if (!driverToEdit) {
+      addToast("Kelola mobil WEC melalui panel FIA WEC Endurance", "info");
+      return;
     }
+    setEditingDriver(driverToEdit);
+    setActiveModal("editDriver");
   };
 
   const handleDeleteDriver = () => {
@@ -107,22 +73,29 @@ export const DriverGrid: React.FC = () => {
       addToast("Pilih salah satu driver di grid terlebih dahulu untuk dihapus", "warning");
       return;
     }
-    const driverToDelete = displayDrivers.find((d) => d.number === selectedDriverNumber);
-    const nameDisplay = driverToDelete ? driverToDelete.name : `Driver #${selectedDriverNumber}`;
+    const targetNumber = selectedDriverNumber;
+    const dbDriver = drivers.find((d) => d.number === targetNumber);
+    if (!dbDriver) {
+      addToast("Hapus mobil WEC melalui panel FIA WEC Endurance", "info");
+      return;
+    }
+    const nameDisplay = dbDriver.name || `Driver #${targetNumber}`;
     requestConfirmation({
-      title: `HAPUS DRIVER #${selectedDriverNumber}?`,
-      message: `Hapus Driver #${selectedDriverNumber} (${nameDisplay}) dari sesi dan database?`,
+      title: `HAPUS DRIVER #${targetNumber}?`,
+      message: `Hapus Driver #${targetNumber} (${nameDisplay}) dari sesi dan database?`,
       confirmText: "HAPUS DRIVER",
       variant: "danger",
       onConfirm: async () => {
         try {
-          await api.removeDriver(selectedDriverNumber);
-          setSelectedDriverNumber(null);
+          await api.removeDriver(targetNumber);
+          if (useRaceStore.getState().selectedDriverNumber === targetNumber) {
+            setSelectedDriverNumber(null);
+          }
           const fresh = await api.getRaceData();
           setRaceData(fresh);
-          addToast(`Driver #${selectedDriverNumber} berhasil dihapus`, "success");
-        } catch {
-          addToast("Gagal menghapus driver", "error");
+          addToast(`Driver #${targetNumber} berhasil dihapus`, "success");
+        } catch (err: any) {
+          addToast(err?.message || "Gagal menghapus driver", "error");
         }
       },
     });

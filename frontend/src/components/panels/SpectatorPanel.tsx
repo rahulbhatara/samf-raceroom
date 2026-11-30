@@ -19,7 +19,8 @@ export const SpectatorPanel: React.FC = () => {
       onConfirm: async () => {
         try {
           await api.deleteSpectator(id);
-          setSpectators(spectators.filter((s) => s.id !== id));
+          const fresh = useRaceStore.getState().spectators.filter((s) => s.id !== id);
+          setSpectators(fresh);
           addToast(`Ticket for ${name} revoked`, "info");
         } catch {
           addToast("Failed to revoke ticket", "error");
@@ -29,17 +30,22 @@ export const SpectatorPanel: React.FC = () => {
   };
 
   const handleCopyToken = (token: string) => {
-    navigator.clipboard.writeText(token);
-    addToast(`Token "${token}" copied`, "success");
+    navigator.clipboard
+      .writeText(token)
+      .then(() => addToast(`Token "${token}" copied`, "success"))
+      .catch(() => addToast("Failed to copy token", "error"));
   };
 
   const handleCopyLink = (name: string, token: string) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const encodedToken = encodeURIComponent(token);
     const url = name
-      ? `${origin}/scoreboard?name=${encodeURIComponent(name)}&token=${token}`
-      : `${origin}/scoreboard?token=${token}`;
-    navigator.clipboard.writeText(url);
-    addToast(`Spectator live link copied`, "success");
+      ? `${origin}/scoreboard?name=${encodeURIComponent(name)}&token=${encodedToken}`
+      : `${origin}/scoreboard?token=${encodedToken}`;
+    navigator.clipboard
+      .writeText(url)
+      .then(() => addToast("Spectator live link copied", "success"))
+      .catch(() => addToast("Failed to copy spectator link", "error"));
   };
 
   return (

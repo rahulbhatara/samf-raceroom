@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Gavel, Car, RotateCcw, Zap, Ban } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
+import { filterRosterByMode } from "../../utils/telemetry";
 
 const PRESET_VIOLATIONS = [
   { id: "Track Limits", label: "Track Limits" },
@@ -19,11 +20,18 @@ const PRESET_TIMES = [3, 5, 10, 15, 20];
 
 export const PenaltyPanel: React.FC = () => {
   const drivers = useRaceStore((s) => s.drivers);
+  const sessionMode = useRaceStore((s) => s.sessionMode);
+  const enduranceState = useRaceStore((s) => s.enduranceState);
   const selectedDriverNumber = useRaceStore((s) => s.selectedDriverNumber);
   const setSelectedDriverNumber = useRaceStore((s) => s.setSelectedDriverNumber);
   const addToast = useRaceStore((s) => s.addToast);
 
-  const selectedDriver = drivers.find((d) => d.number === selectedDriverNumber);
+  const availableDrivers = useMemo(
+    () => filterRosterByMode(drivers, sessionMode, enduranceState?.cars),
+    [drivers, sessionMode, enduranceState?.cars]
+  );
+
+  const selectedDriver = availableDrivers.find((d) => d.number === selectedDriverNumber);
 
   const [selectedViolation, setSelectedViolation] = useState<string>("");
   const [customViolation, setCustomViolation] = useState<string>("");
@@ -41,16 +49,17 @@ export const PenaltyPanel: React.FC = () => {
   };
 
   const handleToggleBlackFlag = async () => {
-    if (!selectedDriverNumber) {
+    if (selectedDriverNumber === null) {
       addToast("Select a driver first", "warning");
       return;
     }
 
+    const targetNumber = selectedDriverNumber;
     const nextState = selectedDriver ? !selectedDriver.black_flag : true;
     try {
-      await api.setBlackFlag(selectedDriverNumber, nextState);
+      await api.setBlackFlag(targetNumber, nextState);
       addToast(
-        `Black Flag ${nextState ? "DSQ" : "CLEARED"} for #${selectedDriverNumber}`,
+        `Black Flag ${nextState ? "DSQ" : "CLEARED"} for #${targetNumber}`,
         nextState ? "error" : "success"
       );
     } catch {
@@ -59,21 +68,22 @@ export const PenaltyPanel: React.FC = () => {
   };
 
   const handleGiveBack = async () => {
-    if (!selectedDriverNumber) {
+    if (selectedDriverNumber === null) {
       addToast("Select a driver first", "warning");
       return;
     }
 
+    const targetNumber = selectedDriverNumber;
     try {
-      await api.giveBack(selectedDriverNumber);
-      addToast(`Give Back Warning issued to #${selectedDriverNumber}`, "warning");
+      await api.giveBack(targetNumber);
+      addToast(`Give Back Warning issued to #${targetNumber}`, "warning");
     } catch {
       addToast("Failed to issue Give Back warning", "error");
     }
   };
 
   const handleApplyPenalty = async () => {
-    if (!selectedDriverNumber) {
+    if (selectedDriverNumber === null) {
       addToast("Select a driver first", "warning");
       return;
     }
@@ -89,12 +99,13 @@ export const PenaltyPanel: React.FC = () => {
       return;
     }
 
+    const targetNumber = selectedDriverNumber;
     const seconds = selectedTime || parseInt(customTime, 10) || 0;
 
     try {
-      await api.applyPenalty(selectedDriverNumber, violation, seconds);
+      await api.applyPenalty(targetNumber, violation, seconds);
       const secText = seconds > 0 ? `+${seconds}s` : "DT";
-      addToast(`Penalty: ${violation} ${secText} to #${selectedDriverNumber}`, "success");
+      addToast(`Penalty: ${violation} ${secText} to #${targetNumber}`, "success");
 
       // Reset selection
       setSelectedViolation("");
@@ -139,13 +150,13 @@ export const PenaltyPanel: React.FC = () => {
           </div>
 
           {/* Quick Driver Direct Selector (replaces empty dead space) */}
-          {drivers.length > 0 && (
+          {availableDrivers.length > 0 && (
             <div className="border-t border-zinc-800/70 pt-3">
               <div className="text-[10px] font-orbitron font-semibold text-zinc-400 uppercase tracking-wider mb-2">
                 QUICK DRIVER SELECTOR
               </div>
               <div className="grid grid-cols-2 gap-1.5 max-h-55 overflow-y-auto pr-1">
-                {drivers.map((d) => (
+                {availableDrivers.map((d) => (
                   <button
                     key={d.number}
                     onClick={() => setSelectedDriverNumber(d.number)}

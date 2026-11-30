@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X, Dices, Ticket, Copy, Check } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
@@ -13,10 +13,21 @@ export const AddSpectatorModal: React.FC = () => {
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [hasCopied, setHasCopied] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   if (activeModal !== "addSpectator") return null;
 
   const handleClose = () => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     setToken("");
     setCreatedToken(null);
     setHasCopied(false);
@@ -56,10 +67,20 @@ export const AddSpectatorModal: React.FC = () => {
   };
 
   const handleCopyTicket = (tokenText: string) => {
-    navigator.clipboard.writeText(tokenText);
-    setHasCopied(true);
-    addToast(`Token "${tokenText}" copied to clipboard`, "success");
-    setTimeout(() => setHasCopied(false), 2000);
+    navigator.clipboard
+      .writeText(tokenText)
+      .then(() => {
+        setHasCopied(true);
+        addToast(`Token "${tokenText}" copied to clipboard`, "success");
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          copyTimerRef.current = null;
+          setHasCopied(false);
+        }, 2000);
+      })
+      .catch(() => {
+        addToast("Failed to copy token to clipboard", "error");
+      });
   };
 
   return (

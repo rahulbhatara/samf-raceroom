@@ -22,9 +22,21 @@ import {
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 import { raceWebSocket } from "../../services/websocket";
-import { requestConfirmation } from "../../utils/dialog";
-import { ToastContainer } from "../common/Toast";
+import { requestConfirmation, requestLogout } from "../../utils/dialog";
+import { sanitizeImageUrl } from "../../utils/telemetry";
 import type { SponsorBannerData } from "../obs/obsTypes";
+
+const STATUS_BADGE_CLASS: Record<string, string> = {
+  connected: "bg-emerald-500/15 text-emerald-400 border-emerald-500/40",
+  reconnecting: "bg-amber-500/15 text-amber-400 border-amber-500/40",
+  disconnected: "bg-red-500/15 text-red-400 border-red-500/40",
+};
+
+const RACE_STATE_BADGE_CLASS: Record<string, string> = {
+  Racing: "bg-emerald-500/15 text-emerald-400 border-emerald-500/40",
+  Finished: "bg-red-500/15 text-red-400 border-red-500/40",
+  PreRace: "bg-amber-500/15 text-amber-400 border-amber-500/40",
+};
 
 interface ActiveDriverItem {
   number: number;
@@ -56,8 +68,6 @@ export const DirectorDashboard: React.FC = () => {
   const setRaceData = useRaceStore((s) => s.setRaceData);
   const setTeams = useRaceStore((s) => s.setTeams);
   const setCurrentRoute = useRaceStore((s) => s.setCurrentRoute);
-  const setIsAuthenticated = useRaceStore((s) => s.setIsAuthenticated);
-  const setCurrentUser = useRaceStore((s) => s.setCurrentUser);
 
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -81,8 +91,21 @@ export const DirectorDashboard: React.FC = () => {
   const [isSavingSponsor, setIsSavingSponsor] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Track object URLs & copy timer for cleanup
+  const titleBlobUrlRef = useRef<string | null>(null);
+  const sponsorBlobUrlRef = useRef<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const revokeBlobRef = (ref: React.MutableRefObject<string | null>) => {
+    if (ref.current) {
+      URL.revokeObjectURL(ref.current);
+      ref.current = null;
+    }
+  };
+
   // Connect WebSocket and fetch initial data
   useEffect(() => {
+    let cancelled = false;
     raceWebSocket.connect();
 
     const fetchInitial = async () => {
@@ -92,6 +115,7 @@ export const DirectorDashboard: React.FC = () => {
           api.getTeams().catch(() => null),
           api.getSponsors().catch(() => null),
         ]);
+        if (cancelled) return;
         if (raceData) setRaceData(raceData);
         if (teams) setTeams(teams);
         if (Array.isArray(sponsors)) setSponsorsList(sponsors);
@@ -103,7 +127,14 @@ export const DirectorDashboard: React.FC = () => {
     fetchInitial();
 
     return () => {
+      cancelled = true;
       raceWebSocket.disconnect();
+      revokeBlobRef(titleBlobUrlRef);
+      revokeBlobRef(sponsorBlobUrlRef);
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
     };
   }, [setRaceData, setTeams]);
 
@@ -195,8 +226,21 @@ export const DirectorDashboard: React.FC = () => {
 
   // Save Starting Grid title
   const handleSaveGridTitle = async () => {
+    if (isUploadingTitleImage) {
+      addToast("Tunggu proses upload gambar judul selesai", "warning");
+      return;
+    }
     const title = (gridTitleDraft ?? gridTitle).trim() || "STARTING GRID";
-    const imageUrl = (gridTitleImageDraft ?? gridTitleImage ?? "").trim();
+    const rawImageUrl = (gridTitleImageDraft ?? gridTitleImage ?? "").trim();
+    if (rawImageUrl.startsWith("blob:")) {
+      addToast("Upload gambar judul belum selesai atau gagal", "warning");
+      return;
+    }
+    const imageUrl = rawImageUrl ? sanitizeImageUrl(rawImageUrl) : "";
+    if (rawImageUrl && !imageUrl) {
+      addToast("URL gambar judul tidak valid", "warning");
+      return;
+    }
     setSavingTitle(true);
     try {
       const res = await api.setGridTitleImage(imageUrl, title);
@@ -215,7 +259,9 @@ export const DirectorDashboard: React.FC = () => {
   const handleGridTitleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    revokeBlobRef(titleBlobUrlRef);
     const localUrl = URL.createObjectURL(file);
+    titleBlobUrlRef.current = localUrl;
     setGridTitleImageDraft(localUrl);
     try {
       setIsUploadingTitleImage(true);
@@ -223,13 +269,21 @@ export const DirectorDashboard: React.FC = () => {
       formData.append("file", file);
       const res = await api.uploadSponsorImage(formData);
       if (res && res.url) {
+        revokeBlobRef(titleBlobUrlRef);
         setGridTitleImageDraft(res.url);
         addToast("Gambar judul grid berhasil diupload ke server", "success");
+      } else {
+        revokeBlobRef(titleBlobUrlRef);
+        setGridTitleImageDraft(null);
+        addToast("Gagal upload gambar judul grid", "error");
       }
     } catch (err: any) {
+      revokeBlobRef(titleBlobUrlRef);
+      setGridTitleImageDraft(null);
       addToast(err.message || "Gagal upload gambar judul grid", "error");
     } finally {
       setIsUploadingTitleImage(false);
+      e.target.value = "";
     }
   };
 
@@ -238,7 +292,9 @@ export const DirectorDashboard: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    revokeBlobRef(sponsorBlobUrlRef);
     const localUrl = URL.createObjectURL(file);
+    sponsorBlobUrlRef.current = localUrl;
     setPreviewImage(localUrl);
 
     if (!sponsorName.trim()) {
@@ -252,20 +308,29 @@ export const DirectorDashboard: React.FC = () => {
       formData.append("file", file);
       const res = await api.uploadSponsorImage(formData);
       if (res && res.url) {
+        revokeBlobRef(sponsorBlobUrlRef);
         setSponsorLogoUrl(res.url);
+        setPreviewImage(res.url);
         addToast("Gambar banner 18:5 berhasil diupload ke server", "success");
+      } else {
+        revokeBlobRef(sponsorBlobUrlRef);
+        setPreviewImage(null);
+        addToast("Gagal upload gambar banner", "error");
       }
     } catch (err: any) {
+      revokeBlobRef(sponsorBlobUrlRef);
+      setPreviewImage(null);
       addToast(err.message || "Gagal upload gambar banner", "error");
     } finally {
       setIsUploading(false);
+      e.target.value = "";
     }
   };
 
   const handleSaveSponsor = async () => {
-    const url = sponsorLogoUrl.trim() || previewImage;
-    if (!url) {
-      addToast("Pilih file gambar banner atau isi URL gambar", "warning");
+    const cleanUrl = sanitizeImageUrl(sponsorLogoUrl);
+    if (!cleanUrl) {
+      addToast("Pilih file gambar banner hingga selesai terunggah atau isi URL gambar yang valid", "warning");
       return;
     }
     const name = sponsorName.trim() || "SPONSOR BANNER";
@@ -274,7 +339,7 @@ export const DirectorDashboard: React.FC = () => {
       setIsSavingSponsor(true);
       const formData = new FormData();
       formData.append("name", name);
-      formData.append("logo_url", sponsorLogoUrl.trim() || url);
+      formData.append("logo_url", cleanUrl);
       formData.append("aspect_ratio", "18:5");
       formData.append("headline", sponsorHeadline.trim());
       formData.append("subtitle", sponsorSubtitle.trim());
@@ -284,6 +349,7 @@ export const DirectorDashboard: React.FC = () => {
       await api.addSponsor(formData);
       addToast(`Banner sponsor '${name}' berhasil ditambahkan`, "success");
 
+      revokeBlobRef(sponsorBlobUrlRef);
       setSponsorName("");
       setSponsorHeadline("");
       setSponsorSubtitle("");
@@ -340,25 +406,29 @@ export const DirectorDashboard: React.FC = () => {
     if (currentIndex === -1) return;
     const targetIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
     if (targetIndex < 0 || targetIndex >= sponsorsList.length) return;
-    const targetSponsor = sponsorsList[targetIndex];
-    if (!targetSponsor.id) return;
 
-    const currentOrder = s.displayOrder ?? (s as any).display_order ?? currentIndex + 1;
-    const targetOrder = targetSponsor.displayOrder ?? (targetSponsor as any).display_order ?? targetIndex + 1;
+    const reordered = [...sponsorsList];
+    [reordered[currentIndex], reordered[targetIndex]] = [reordered[targetIndex], reordered[currentIndex]];
+
+    const updates = reordered
+      .map((item, idx) => {
+        const desiredOrder = idx + 1;
+        const existingOrder = item.displayOrder ?? (item as any).display_order;
+        if (!item.id || existingOrder === desiredOrder) return null;
+        const form = new FormData();
+        form.append("sponsor_id", String(item.id));
+        form.append("display_order", String(desiredOrder));
+        return api.updateSponsor(form);
+      })
+      .filter((p): p is Promise<any> => p !== null);
+
+    if (updates.length === 0) return;
 
     try {
-      const form1 = new FormData();
-      form1.append("sponsor_id", String(s.id));
-      form1.append("display_order", String(targetOrder));
-
-      const form2 = new FormData();
-      form2.append("sponsor_id", String(targetSponsor.id));
-      form2.append("display_order", String(currentOrder === targetOrder ? (direction === "up" ? targetOrder - 1 : targetOrder + 1) : currentOrder));
-
-      await Promise.all([api.updateSponsor(form1), api.updateSponsor(form2)]);
+      await Promise.all(updates);
       await fetchSponsors();
     } catch {
-      // Handled silently
+      addToast("Gagal mengubah urutan sponsor", "error");
     }
   };
 
@@ -368,7 +438,11 @@ export const DirectorDashboard: React.FC = () => {
     navigator.clipboard.writeText(fullUrl).then(() => {
       setCopiedUrl(true);
       addToast("URL Overlay OBS berhasil disalin ke clipboard", "info");
-      setTimeout(() => setCopiedUrl(false), 2000);
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedUrl(false);
+      }, 2000);
     }).catch(() => {
       addToast("Gagal menyalin URL", "error");
     });
@@ -381,51 +455,8 @@ export const DirectorDashboard: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
-    requestConfirmation({
-      title: "LOGOUT?",
-      message: "Are you sure you want to logout?",
-      confirmText: "LOGOUT",
-      variant: "warning",
-      onConfirm: async () => {
-        try {
-          await api.logout();
-        } catch {
-          // Continue
-        }
-        setIsAuthenticated(false);
-        setCurrentUser(null);
-        setCurrentRoute("login");
-        if (typeof window !== "undefined") {
-          window.history.pushState(null, "", "/login");
-        }
-      },
-    });
-  };
-
-  const getStatusColor = () => {
-    switch (connectionStatus) {
-      case "connected":
-        return "bg-emerald-500/15 text-emerald-400 border-emerald-500/40";
-      case "reconnecting":
-        return "bg-amber-500/15 text-amber-400 border-amber-500/40";
-      case "disconnected":
-      default:
-        return "bg-red-500/15 text-red-400 border-red-500/40";
-    }
-  };
-
-  const getRaceStateBadge = () => {
-    switch (raceState) {
-      case "Racing":
-        return "bg-emerald-500/15 text-emerald-400 border-emerald-500/40";
-      case "Finished":
-        return "bg-red-500/15 text-red-400 border-red-500/40";
-      case "PreRace":
-      default:
-        return "bg-amber-500/15 text-amber-400 border-amber-500/40";
-    }
-  };
+  const gridTitlePreviewSrc = sanitizeImageUrl(gridTitleImageDraft ?? gridTitleImage ?? "", { allowBlob: true });
+  const sponsorPreviewSrc = sanitizeImageUrl(sponsorLogoUrl || previewImage || "", { allowBlob: true });
 
   return (
     <div
@@ -446,7 +477,7 @@ export const DirectorDashboard: React.FC = () => {
 
           <div
             data-testid="connection-badge"
-            className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-mono border ${getStatusColor()}`}
+            className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-mono border ${STATUS_BADGE_CLASS[connectionStatus] || STATUS_BADGE_CLASS.disconnected}`}
           >
             <Radio className="w-3 h-3" />
             <span className="capitalize font-medium">{connectionStatus}</span>
@@ -454,7 +485,7 @@ export const DirectorDashboard: React.FC = () => {
 
           <div
             data-testid="race-state-badge"
-            className={`flex items-center h-7 px-2.5 rounded-md text-xs font-orbitron font-bold tracking-wider uppercase border ${getRaceStateBadge()}`}
+            className={`flex items-center h-7 px-2.5 rounded-md text-xs font-orbitron font-bold tracking-wider uppercase border ${RACE_STATE_BADGE_CLASS[raceState] || RACE_STATE_BADGE_CLASS.PreRace}`}
           >
             {raceState === "PreRace" ? "PRE-RACE" : (raceState || "").toUpperCase()}
           </div>
@@ -501,7 +532,7 @@ export const DirectorDashboard: React.FC = () => {
 
           <button
             data-testid="logout-btn"
-            onClick={handleLogout}
+            onClick={requestLogout}
             title="Logout"
             className="py-1.5 px-2.5 rounded-lg text-xs text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 border border-zinc-800 transition-colors cursor-pointer"
           >
@@ -708,6 +739,7 @@ export const DirectorDashboard: React.FC = () => {
                       data-testid="btn-clear-grid-title-image"
                       title="Hapus gambar judul"
                       onClick={() => {
+                        revokeBlobRef(titleBlobUrlRef);
                         setGridTitleImageDraft("");
                         if (gridTitleImageInputRef.current) gridTitleImageInputRef.current.value = "";
                       }}
@@ -718,13 +750,13 @@ export const DirectorDashboard: React.FC = () => {
                   )}
                 </div>
 
-                {(gridTitleImageDraft ?? gridTitleImage) && (
+                {gridTitlePreviewSrc && (
                   <div
                     data-testid="grid-title-image-preview"
                     className="flex items-center gap-2 px-3 py-2 rounded-lg bg-black/40 border border-white/10"
                   >
                     <img
-                      src={gridTitleImageDraft ?? gridTitleImage ?? ""}
+                      src={gridTitlePreviewSrc}
                       alt="Preview judul grid"
                       className="h-9 object-contain max-w-[280px]"
                     />
@@ -800,7 +832,7 @@ export const DirectorDashboard: React.FC = () => {
                     </label>
                   </div>
 
-                  {(previewImage || sponsorLogoUrl) && (
+                  {sponsorPreviewSrc && (
                     <div className="flex flex-col gap-1">
                       <span className="text-[10px] font-mono text-zinc-400">PREVIEW RASIO 18:5:</span>
                       <div
@@ -808,7 +840,7 @@ export const DirectorDashboard: React.FC = () => {
                         style={{ aspectRatio: "18 / 5" }}
                       >
                         <img
-                          src={sponsorLogoUrl || previewImage || ""}
+                          src={sponsorPreviewSrc}
                           alt="Preview"
                           className="w-full h-full object-contain"
                         />
@@ -883,7 +915,7 @@ export const DirectorDashboard: React.FC = () => {
                 ) : (
                   sponsorsList.map((s, idx) => {
                     const active = s.isActive !== false && (s as any).is_active !== false;
-                    const imgUrl = s.logoUrl || s.logo_url;
+                    const imgUrl = sanitizeImageUrl(s.logoUrl || s.logo_url);
                     return (
                       <div
                         key={s.id || idx}
@@ -957,8 +989,6 @@ export const DirectorDashboard: React.FC = () => {
           </div>
         </div>
       </main>
-
-      <ToastContainer />
     </div>
   );
 };

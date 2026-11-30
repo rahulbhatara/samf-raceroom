@@ -3,6 +3,29 @@ import { Flag, Play, CheckCircle2, OctagonAlert } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 
+import type { FlagsState } from "../../types/race";
+
+interface FlagButtonConfig {
+  key: keyof FlagsState;
+  apiName: string;
+  label: string;
+  activeClass: string;
+}
+
+const FLAG_BUTTONS: FlagButtonConfig[] = [
+  { key: "sector_1", apiName: "sector_1", label: "Sector 1", activeClass: "bg-amber-500 text-black border-amber-400 font-bold" },
+  { key: "sector_2", apiName: "sector_2", label: "Sector 2", activeClass: "bg-amber-500 text-black border-amber-400 font-bold" },
+  { key: "sector_3", apiName: "sector_3", label: "Sector 3", activeClass: "bg-amber-500 text-black border-amber-400 font-bold" },
+  { key: "yellow_flag", apiName: "yellow_flag", label: "Full Yellow", activeClass: "bg-yellow-500 text-black border-yellow-400 font-bold" },
+  { key: "safety_car", apiName: "safety_car", label: "Safety Car", activeClass: "bg-amber-500 text-black border-amber-400 font-bold" },
+  { key: "sc_ending", apiName: "sc_ending", label: "SC Ending", activeClass: "bg-orange-500 text-white border-orange-400 font-bold" },
+  { key: "red_flag", apiName: "red_flag", label: "Red Flag", activeClass: "bg-red-600 text-white border-red-500 font-bold" },
+  { key: "formation_lap", apiName: "formation_lap", label: "Formation", activeClass: "bg-zinc-200 text-black border-white font-bold" },
+];
+
+const INACTIVE_FLAG_CLASS =
+  "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60";
+
 export const FlagControlPanel: React.FC = () => {
   const flags = useRaceStore((s) => s.flags);
   const setActiveModal = useRaceStore((s) => s.setActiveModal);
@@ -16,7 +39,7 @@ export const FlagControlPanel: React.FC = () => {
         useRaceStore.getState().setRaceData({ flags: res.flags });
       }
       addToast(
-        `${flagName.replace("_", " ").toUpperCase()} ${nextValue ? "ON" : "OFF"}`,
+        `${flagName.replace(/_/g, " ").toUpperCase()} ${nextValue ? "ON" : "OFF"}`,
         nextValue ? "success" : "info"
       );
     } catch {
@@ -24,18 +47,7 @@ export const FlagControlPanel: React.FC = () => {
     }
   };
 
-  const handleToggleGreen = async () => {
-    try {
-      const nextVal = !flags.green;
-      const res = await api.setFlag("green_flag", nextVal);
-      if (res && res.flags) {
-        useRaceStore.getState().setRaceData({ flags: res.flags });
-      }
-      addToast(`GREEN FLAG ${nextVal ? "ON" : "OFF"}`, nextVal ? "success" : "info");
-    } catch {
-      addToast("Failed to toggle Green flag", "error");
-    }
-  };
+  const handleToggleGreen = () => toggleFlag("green_flag", flags.green);
 
   const handleStartSequence = async () => {
     try {
@@ -66,109 +78,21 @@ export const FlagControlPanel: React.FC = () => {
 
       {/* Symmetrical 4-Column x 2-Row Flag Buttons Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
-        {/* Sector 1 */}
-        <button
-          data-testid="btn-sector_1"
-          onClick={() => toggleFlag("sector_1", flags.sector_1)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.sector_1
-              ? "bg-amber-500 text-black border-amber-400 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Sector 1
-        </button>
-
-        {/* Sector 2 */}
-        <button
-          data-testid="btn-sector_2"
-          onClick={() => toggleFlag("sector_2", flags.sector_2)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.sector_2
-              ? "bg-amber-500 text-black border-amber-400 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Sector 2
-        </button>
-
-        {/* Sector 3 */}
-        <button
-          data-testid="btn-sector_3"
-          onClick={() => toggleFlag("sector_3", flags.sector_3)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.sector_3
-              ? "bg-amber-500 text-black border-amber-400 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Sector 3
-        </button>
-
-        {/* Full Yellow */}
-        <button
-          data-testid="btn-yellow_flag"
-          onClick={() => toggleFlag("yellow_flag", flags.yellow_flag)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.yellow_flag
-              ? "bg-yellow-500 text-black border-yellow-400 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Full Yellow
-        </button>
-
-        {/* Safety Car */}
-        <button
-          data-testid="btn-safety_car"
-          onClick={() => toggleFlag("safety_car", flags.safety_car)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.safety_car
-              ? "bg-amber-500 text-black border-amber-400 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Safety Car
-        </button>
-
-        {/* SC Ending */}
-        <button
-          data-testid="btn-sc_ending"
-          onClick={() => toggleFlag("sc_ending", flags.sc_ending)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.sc_ending
-              ? "bg-orange-500 text-white border-orange-400 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          SC Ending
-        </button>
-
-        {/* Red Flag */}
-        <button
-          data-testid="btn-red_flag"
-          onClick={() => toggleFlag("red_flag", flags.red_flag)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.red_flag
-              ? "bg-red-600 text-white border-red-500 font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Red Flag
-        </button>
-
-        {/* Formation */}
-        <button
-          data-testid="btn-formation_lap"
-          onClick={() => toggleFlag("formation_lap", flags.formation_lap)}
-          className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
-            flags.formation_lap
-              ? "bg-zinc-200 text-black border-white font-bold"
-              : "bg-zinc-900/80 text-zinc-400 border-zinc-800 hover:text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800/60"
-          }`}
-        >
-          Formation
-        </button>
+        {FLAG_BUTTONS.map((btn) => {
+          const isActive = Boolean(flags[btn.key]);
+          return (
+            <button
+              key={btn.apiName}
+              data-testid={`btn-${btn.apiName}`}
+              onClick={() => toggleFlag(btn.apiName, isActive)}
+              className={`py-2 px-2.5 rounded-md text-xs font-semibold tracking-wide transition-all border cursor-pointer ${
+                isActive ? btn.activeClass : INACTIVE_FLAG_CLASS
+              }`}
+            >
+              {btn.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Symmetrical Lower Row: 3 Race Actions + 4 Status Indicator Dots */}

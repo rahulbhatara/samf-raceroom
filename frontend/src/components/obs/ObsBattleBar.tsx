@@ -1,21 +1,13 @@
 import React from "react";
 import type { BattleDriver } from "./obsTypes";
 import { toHexAlpha } from "../../utils/formatters";
+import { getClassColor } from "../../constants/classes";
 
 interface ObsBattleBarProps {
   leader: BattleDriver;
   chaser: BattleDriver;
   gapSeconds: number;
   battleTitle?: string;
-}
-
-function getClassColor(carClass?: string): string {
-  if (!carClass) return "#52525b";
-  const norm = carClass.toUpperCase();
-  if (norm.includes("HYPER") || norm.includes("LMH")) return "#7030A0";
-  if (norm.includes("LMP2")) return "#2563eb";
-  if (norm.includes("GT3")) return "#d97706";
-  return "#0284c7";
 }
 
 export const ObsBattleBar: React.FC<ObsBattleBarProps> = React.memo(({

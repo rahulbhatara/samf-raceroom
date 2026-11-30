@@ -116,8 +116,7 @@ export const AddUserModal: React.FC = () => {
               className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-900/90 border border-zinc-800 text-xs text-zinc-100 focus:outline-none focus:border-amber-500 transition-colors cursor-pointer"
             >
               <option value="admin">Administrator / Race Director (Full Control)</option>
-              <option value="steward">Race Steward (Penalties & Flags)</option>
-              <option value="operator">Operator (Read-Only / Broadcast)</option>
+              <option value="driver">Driver (HUD & Telemetry Access)</option>
             </select>
           </div>
 

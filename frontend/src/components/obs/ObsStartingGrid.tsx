@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import type { GridCarEntry, SponsorBannerData } from "./obsTypes";
 import { DRIVER_PLACEHOLDER_URL, getCdnAsset, getTeamLogo } from "../../config/cdn";
 import { splitDriverName, toHexAlpha } from "../../utils/formatters";
+import { sanitizeImageUrl } from "../../utils/telemetry";
 
 interface ObsStartingGridProps {
   cars: GridCarEntry[];
@@ -56,7 +57,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
     return candidateList.map((s) => ({
       ...s,
       name: s.name || "OFFICIAL SPONSOR",
-      logoUrl: s.logoUrl || s.logo_url || "",
+      logoUrl: sanitizeImageUrl(s.logoUrl || s.logo_url || ""),
       aspectRatio: (s.aspectRatio || (s as any).aspect_ratio || "18:5") as any,
       headline: s.headline || "",
       subtitle: s.subtitle || "",
@@ -122,22 +123,22 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
     const exitDuration = Math.min(700, Math.floor(slideIntervalMs * 0.3));
     const displayDuration = Math.max(300, slideIntervalMs - exitDuration);
 
-    let exitTimeout: any = null;
-    let nextSlideTimeout: any = null;
+    let exitTimeout: ReturnType<typeof setTimeout> | null = null;
+    let nextSlideTimeout: ReturnType<typeof setTimeout> | null = null;
 
     exitTimeout = setTimeout(() => {
       setIsExiting(true);
 
       nextSlideTimeout = setTimeout(() => {
         setIsExiting(false);
-        setCurrentIndex((prev) => {
-          if (prev + 1 >= slides.length) {
-            setCycleIndex((c) => c + 1);
-            onFinish?.();
-            return 0; // loop back
-          }
-          return prev + 1;
-        });
+        const nextIndex = currentIndex + 1;
+        if (nextIndex >= slides.length) {
+          setCycleIndex((c) => c + 1);
+          setCurrentIndex(0);
+          onFinish?.();
+        } else {
+          setCurrentIndex(nextIndex);
+        }
       }, exitDuration);
     }, displayDuration);
 

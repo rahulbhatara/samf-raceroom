@@ -8,6 +8,7 @@ export class RaceWebSocketService extends BaseWebSocket {
     super({
       url,
       path: "/ws",
+      role: "dash",
       onStatusChange: (status) => {
         useRaceStore.getState().setConnectionStatus(status);
       },
@@ -25,40 +26,33 @@ export class RaceWebSocketService extends BaseWebSocket {
 
       if (isStatePayload) {
         store.setRaceData(data as RaceDataPayload);
-      } else if (data.type) {
-        switch (data.type) {
-          case "chat":
-            store.addChatMessage(data as ChatMessage);
-            break;
-          case "chat_deleted":
-            if (typeof data.id === "number") {
-              store.deleteChatMessage(data.id);
-            }
-            break;
-          case "chat_cleared":
-            store.clearAllChats();
-            break;
-          case "user_chat_cleared":
-            if (data.sender) {
-              store.clearUserChats(data.sender);
-            }
-            break;
-          case "chat_history":
-            if (Array.isArray(data.messages)) {
-              store.setChatHistory(data.messages);
-            }
-            break;
-          case "error":
-            if (data.message) {
-              store.addToast(data.message, "error");
-            }
-            break;
-          default:
-            if (data.flags || data.drivers !== undefined || data.online_users !== undefined) {
-              store.setRaceData(data as RaceDataPayload);
-            }
-            break;
-        }
+        return;
+      }
+
+      switch (data.type) {
+        case "chat":
+          store.addChatMessage(data as ChatMessage);
+          break;
+        case "chat_deleted":
+          if (typeof data.id === "number") store.deleteChatMessage(data.id);
+          break;
+        case "chat_cleared":
+          store.clearAllChats();
+          break;
+        case "user_chat_cleared":
+          if (data.sender) store.clearUserChats(data.sender);
+          break;
+        case "chat_history":
+          if (Array.isArray(data.messages)) store.setChatHistory(data.messages);
+          break;
+        case "error":
+          if (data.message) store.addToast(data.message, "error");
+          break;
+        default:
+          if (data.flags || data.drivers !== undefined || data.online_users !== undefined) {
+            store.setRaceData(data as RaceDataPayload);
+          }
+          break;
       }
     } catch {
       // Ignored malformed message

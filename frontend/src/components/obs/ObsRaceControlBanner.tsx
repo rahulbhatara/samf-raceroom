@@ -22,9 +22,17 @@ export const ObsRaceControlBanner: React.FC<ObsRaceControlBannerProps> = React.m
   const hadFiveLightsRef = useRef(false);
   const audioContextRef = useRef<AudioContext | null>(null);
 
-  // Play audio beep helper (Web Audio API). Opt-in via ?sound=1 only:
-  // browsers/OBS block autoplay audio, so default stays silent.
-  const playTone = (freq: number, duration: number) => {
+  useEffect(() => {
+    return () => {
+      if (audioContextRef.current) {
+        audioContextRef.current.close().catch(() => {});
+        audioContextRef.current = null;
+      }
+    };
+  }, []);
+
+  // Play audio beep helper (Web Audio API). Opt-in via ?sound=1 only.
+  const playTone = React.useCallback((freq: number, duration: number) => {
     if (!sound) return;
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -49,26 +57,26 @@ export const ObsRaceControlBanner: React.FC<ObsRaceControlBannerProps> = React.m
     } catch {
       // Ignore audio failure
     }
-  };
+  }, [sound]);
 
   // Beeps on light increment (opt-in via ?sound=1)
   const lastLightRef = useRef(0);
   useEffect(() => {
     if (sound && lightsCount > lastLightRef.current && lightsCount > 0 && lightsCount <= 5) {
-      playTone(440, 0.15); // Countdown beep
+      playTone(440, 0.15);
     }
     lastLightRef.current = lightsCount;
 
     if (lightsCount === 5) {
       hadFiveLightsRef.current = true;
     }
-  }, [lightsCount]);
+  }, [lightsCount, sound, playTone]);
 
   // Handle Lights Out
   useEffect(() => {
     if (!isStartLights && hadFiveLightsRef.current && !lightsOut) {
       setLightsOut(true);
-      if (sound) playTone(880, 0.35); // High Go tone
+      if (sound) playTone(880, 0.35);
       const timer = setTimeout(() => {
         setLightsOut(false);
         hadFiveLightsRef.current = false;
@@ -77,7 +85,7 @@ export const ObsRaceControlBanner: React.FC<ObsRaceControlBannerProps> = React.m
     } else if (!isStartLights && !lightsOut) {
       hadFiveLightsRef.current = false;
     }
-  }, [isStartLights, lightsOut, sound]);
+  }, [isStartLights, lightsOut, sound, playTone]);
 
   const samfLogoUrl = getCdnAsset("SAMF.png");
 

@@ -5,6 +5,9 @@ import { useRaceStore } from "../../stores/raceStore";
 import { requestConfirmation } from "../../utils/dialog";
 import { DRIVER_PLACEHOLDER_URL, CDN_BASE_URL } from "../../config/cdn";
 import { formatLapTime } from "../../utils/formatters";
+import { sanitizeImageUrl } from "../../utils/telemetry";
+
+const EMPTY_SLOTS: [string, string, string] = ["", "", ""];
 
 export const EndurancePanel: React.FC = () => {
   const [cars, setCars] = useState<any[]>([]);
@@ -26,12 +29,8 @@ export const EndurancePanel: React.FC = () => {
   const [customTeamName, setCustomTeamName] = useState("");
   const [carClass, setCarClass] = useState("HYPERCAR");
   const [color, setColor] = useState("#E10600");
-  const [driver1, setDriver1] = useState("");
-  const [driver2, setDriver2] = useState("");
-  const [driver3, setDriver3] = useState("");
-  const [driver1Photo, setDriver1Photo] = useState("");
-  const [driver2Photo, setDriver2Photo] = useState("");
-  const [driver3Photo, setDriver3Photo] = useState("");
+  const [driverNames, setDriverNames] = useState<[string, string, string]>([...EMPTY_SLOTS]);
+  const [driverPhotos, setDriverPhotos] = useState<[string, string, string]>([...EMPTY_SLOTS]);
 
   const loadCars = async () => {
     try {
@@ -46,12 +45,26 @@ export const EndurancePanel: React.FC = () => {
   };
 
   useEffect(() => {
-    loadCars();
+    let cancelled = false;
+    api
+      .getEnduranceCars()
+      .then((data) => {
+        if (!cancelled) setCars(data);
+      })
+      .catch(() => {
+        if (!cancelled) addToast("Failed to load endurance cars", "error");
+      });
     if (teams.length === 0) {
-      api.getTeams().then((data) => {
-        if (data) setTeams(data);
-      }).catch(() => {});
+      api
+        .getTeams()
+        .then((data) => {
+          if (!cancelled && data) setTeams(data);
+        })
+        .catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleResetForm = () => {
@@ -62,12 +75,8 @@ export const EndurancePanel: React.FC = () => {
     setTeamName("");
     setCustomTeamName("");
     setTeamSelection("Custom");
-    setDriver1("");
-    setDriver2("");
-    setDriver3("");
-    setDriver1Photo("");
-    setDriver2Photo("");
-    setDriver3Photo("");
+    setDriverNames([...EMPTY_SLOTS]);
+    setDriverPhotos([...EMPTY_SLOTS]);
   };
 
   const handleToggleAddForm = () => {
@@ -88,21 +97,16 @@ export const EndurancePanel: React.FC = () => {
       setTeamName("");
       setCustomTeamName("");
     }
-    setDriver1("");
-    setDriver2("");
-    setDriver3("");
-    setDriver1Photo("");
-    setDriver2Photo("");
-    setDriver3Photo("");
+    setDriverNames([...EMPTY_SLOTS]);
+    setDriverPhotos([...EMPTY_SLOTS]);
   };
 
   const handleOpenEdit = (car: any) => {
     setEditingCarNumber(car.car_number);
     setCarNumber(car.car_number);
     setGridPos(car.grid_position || "");
-    const isTeamMatched = teams.some((t) => t.name.toLowerCase() === car.team_name.toLowerCase());
-    if (isTeamMatched) {
-      const matched = teams.find((t) => t.name.toLowerCase() === car.team_name.toLowerCase())!;
+    const matched = teams.find((t) => t.name.toLowerCase() === (car.team_name || "").toLowerCase());
+    if (matched) {
       setTeamSelection(matched.name);
       setTeamName(matched.name);
       setCustomTeamName("");
@@ -113,12 +117,16 @@ export const EndurancePanel: React.FC = () => {
     }
     setCarClass(car.car_class || "HYPERCAR");
     setColor(car.color || "#E10600");
-    setDriver1(car.driver_1 || car.drivers?.[0] || "");
-    setDriver2(car.driver_2 || car.drivers?.[1] || "");
-    setDriver3(car.driver_3 || car.drivers?.[2] || "");
-    setDriver1Photo(car.driver_1_photo || car.driver_photos?.[0] || "");
-    setDriver2Photo(car.driver_2_photo || car.driver_photos?.[1] || "");
-    setDriver3Photo(car.driver_3_photo || car.driver_photos?.[2] || "");
+    setDriverNames([
+      car.driver_1 || car.drivers?.[0] || "",
+      car.driver_2 || car.drivers?.[1] || "",
+      car.driver_3 || car.drivers?.[2] || "",
+    ]);
+    setDriverPhotos([
+      car.driver_1_photo || car.driver_photos?.[0] || "",
+      car.driver_2_photo || car.driver_photos?.[1] || "",
+      car.driver_3_photo || car.driver_photos?.[2] || "",
+    ]);
     setShowAddForm(true);
   };
 
@@ -140,50 +148,64 @@ export const EndurancePanel: React.FC = () => {
     setTeamName(val);
   };
 
+  const updateSlot = (setter: React.Dispatch<React.SetStateAction<[string, string, string]>>, idx: number, val: string) => {
+    setter((prev) => {
+      const next: [string, string, string] = [...prev] as [string, string, string];
+      next[idx] = val;
+      return next;
+    });
+  };
+
   const handleAddCar = async (e: React.FormEvent) => {
     e.preventDefault();
     const finalTeam = teamSelection === "Custom" ? customTeamName.trim() : teamName.trim();
-    if (!carNumber || !finalTeam || !driver1.trim()) {
+    if (carNumber === "" || Number(carNumber) <= 0 || !finalTeam || !driverNames[0].trim()) {
       addToast("Car number, team name, and Driver 1 are required", "warning");
       return;
     }
 
+    const sanitizedPhotos: [string, string, string] = ["", "", ""];
+    for (let i = 0; i < 3; i++) {
+      const raw = driverPhotos[i].trim();
+      if (raw) {
+        const clean = sanitizeImageUrl(raw);
+        if (!clean) {
+          addToast(`Driver ${i + 1} photo URL is invalid`, "warning");
+          return;
+        }
+        sanitizedPhotos[i] = clean;
+      }
+    }
+
+    const payload = {
+      car_number: Number(carNumber),
+      team_name: finalTeam,
+      car_class: carClass.trim().toUpperCase(),
+      color,
+      driver_1: driverNames[0].trim(),
+      driver_2: driverNames[1].trim(),
+      driver_3: driverNames[2].trim(),
+      driver_1_photo: sanitizedPhotos[0],
+      driver_2_photo: sanitizedPhotos[1],
+      driver_3_photo: sanitizedPhotos[2],
+      grid_position: gridPos ? Number(gridPos) : editingCarNumber !== null ? undefined : cars.length + 1,
+    };
+
     try {
       if (editingCarNumber !== null) {
-        await api.updateEnduranceCar({
-          car_number: Number(carNumber),
-          team_name: finalTeam,
-          car_class: carClass.trim().toUpperCase(),
-          color,
-          driver_1: driver1.trim(),
-          driver_2: driver2.trim(),
-          driver_3: driver3.trim(),
-          driver_1_photo: driver1Photo.trim(),
-          driver_2_photo: driver2Photo.trim(),
-          driver_3_photo: driver3Photo.trim(),
-          grid_position: gridPos ? Number(gridPos) : undefined,
-        });
+        await api.updateEnduranceCar(payload);
         addToast(`Car #${carNumber} updated`, "success");
       } else {
-        await api.addEnduranceCar({
-          car_number: Number(carNumber),
-          team_name: finalTeam,
-          car_class: carClass.trim().toUpperCase(),
-          color,
-          driver_1: driver1.trim(),
-          driver_2: driver2.trim(),
-          driver_3: driver3.trim(),
-          driver_1_photo: driver1Photo.trim(),
-          driver_2_photo: driver2Photo.trim(),
-          driver_3_photo: driver3Photo.trim(),
-          grid_position: gridPos ? Number(gridPos) : cars.length + 1,
-        });
+        await api.addEnduranceCar(payload);
         addToast(`Car #${carNumber} registered`, "success");
       }
       handleResetForm();
       loadCars();
-    } catch {
-      addToast(editingCarNumber ? "Failed to update endurance car" : "Failed to register endurance car", "error");
+    } catch (err: any) {
+      addToast(
+        err?.message || (editingCarNumber !== null ? "Failed to update endurance car" : "Failed to register endurance car"),
+        "error"
+      );
     }
   };
 
@@ -395,11 +417,12 @@ export const EndurancePanel: React.FC = () => {
             {teamSelection !== "Custom" && (() => {
               const selectedTeamObj = teams.find((t) => t.name === teamSelection);
               if (!selectedTeamObj) return null;
+              const safeLogo = sanitizeImageUrl(selectedTeamObj.logo_url);
               return (
                 <div className="flex items-center gap-2 mt-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-950/80 border border-zinc-800">
-                  {selectedTeamObj.logo_url ? (
+                  {safeLogo ? (
                     <img
-                      src={selectedTeamObj.logo_url}
+                      src={safeLogo}
                       alt={selectedTeamObj.name}
                       className="w-5 h-5 object-contain rounded"
                     />
@@ -447,141 +470,58 @@ export const EndurancePanel: React.FC = () => {
               </span>
             </div>
 
-            {/* Driver 1 */}
-            <div className="p-2 rounded-lg bg-zinc-950/70 border border-zinc-800 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[9px] font-mono font-bold text-amber-400 uppercase">D1</span>
-                {driver1Photo && (
-                  <button
-                    type="button"
-                    onClick={() => setDriver1Photo("")}
-                    className="text-[9px] text-zinc-500 hover:text-white cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-              <div className="flex gap-2 items-center">
-                <div className="w-9 h-11 rounded border border-zinc-700 bg-zinc-900 shrink-0 overflow-hidden flex items-center justify-center">
-                  <img
-                    src={driver1Photo || DRIVER_PLACEHOLDER_URL}
-                    alt=""
-                    className="w-full h-full object-cover"
-                    onError={(e) => { e.currentTarget.src = DRIVER_PLACEHOLDER_URL; }}
-                  />
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="p-2 rounded-lg bg-zinc-950/70 border border-zinc-800 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between">
+                  <span className={`text-[9px] font-mono font-bold uppercase ${idx === 0 ? "text-amber-400" : "text-zinc-400"}`}>
+                    D{idx + 1}
+                  </span>
+                  {driverPhotos[idx] && (
+                    <button
+                      type="button"
+                      onClick={() => updateSlot(setDriverPhotos, idx, "")}
+                      className="text-[9px] text-zinc-500 hover:text-white cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
-                <div className="flex-1 flex flex-col gap-1">
-                  <input
-                    type="text"
-                    required
-                    value={driver1}
-                    onChange={(e) => setDriver1(e.target.value)}
-                    placeholder="Driver 1"
-                    className="w-full px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500"
-                  />
-                  <div className="relative">
-                    <Link className="w-2.5 h-2.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div className="flex gap-2 items-center">
+                  <div className="w-9 h-11 rounded border border-zinc-700 bg-zinc-900 shrink-0 overflow-hidden flex items-center justify-center">
+                    <img
+                      src={sanitizeImageUrl(driverPhotos[idx]) || DRIVER_PLACEHOLDER_URL}
+                      alt=""
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        if (e.currentTarget.src !== DRIVER_PLACEHOLDER_URL) {
+                          e.currentTarget.src = DRIVER_PLACEHOLDER_URL;
+                        }
+                      }}
+                    />
+                  </div>
+                  <div className="flex-1 flex flex-col gap-1">
                     <input
                       type="text"
-                      value={driver1Photo}
-                      onChange={(e) => setDriver1Photo(e.target.value)}
-                      placeholder={`${CDN_BASE_URL}/driver1.png`}
-                      className="w-full pl-6 pr-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+                      required={idx === 0}
+                      value={driverNames[idx]}
+                      onChange={(e) => updateSlot(setDriverNames, idx, e.target.value)}
+                      placeholder={`Driver ${idx + 1}`}
+                      className="w-full px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500"
                     />
+                    <div className="relative">
+                      <Link className="w-2.5 h-2.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={driverPhotos[idx]}
+                        onChange={(e) => updateSlot(setDriverPhotos, idx, e.target.value)}
+                        placeholder={`${CDN_BASE_URL}/driver${idx + 1}.png`}
+                        className="w-full pl-6 pr-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-
-            {/* Driver 2 */}
-            <div className="p-2 rounded-lg bg-zinc-950/70 border border-zinc-800 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[9px] font-mono font-bold text-zinc-400 uppercase">D2</span>
-                {driver2Photo && (
-                  <button
-                    type="button"
-                    onClick={() => setDriver2Photo("")}
-                    className="text-[9px] text-zinc-500 hover:text-white cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-              <div className="flex gap-2 items-center">
-                <div className="w-9 h-11 rounded border border-zinc-700 bg-zinc-900 shrink-0 overflow-hidden flex items-center justify-center">
-                  <img
-                    src={driver2Photo || DRIVER_PLACEHOLDER_URL}
-                    alt=""
-                    className="w-full h-full object-cover"
-                    onError={(e) => { e.currentTarget.src = DRIVER_PLACEHOLDER_URL; }}
-                  />
-                </div>
-                <div className="flex-1 flex flex-col gap-1">
-                  <input
-                    type="text"
-                    value={driver2}
-                    onChange={(e) => setDriver2(e.target.value)}
-                    placeholder="Driver 2"
-                    className="w-full px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500"
-                  />
-                  <div className="relative">
-                    <Link className="w-2.5 h-2.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={driver2Photo}
-                      onChange={(e) => setDriver2Photo(e.target.value)}
-                      placeholder={`${CDN_BASE_URL}/driver2.png`}
-                      className="w-full pl-6 pr-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Driver 3 */}
-            <div className="p-2 rounded-lg bg-zinc-950/70 border border-zinc-800 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[9px] font-mono font-bold text-zinc-400 uppercase">D3</span>
-                {driver3Photo && (
-                  <button
-                    type="button"
-                    onClick={() => setDriver3Photo("")}
-                    className="text-[9px] text-zinc-500 hover:text-white cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-              <div className="flex gap-2 items-center">
-                <div className="w-9 h-11 rounded border border-zinc-700 bg-zinc-900 shrink-0 overflow-hidden flex items-center justify-center">
-                  <img
-                    src={driver3Photo || DRIVER_PLACEHOLDER_URL}
-                    alt=""
-                    className="w-full h-full object-cover"
-                    onError={(e) => { e.currentTarget.src = DRIVER_PLACEHOLDER_URL; }}
-                  />
-                </div>
-                <div className="flex-1 flex flex-col gap-1">
-                  <input
-                    type="text"
-                    value={driver3}
-                    onChange={(e) => setDriver3(e.target.value)}
-                    placeholder="Driver 3"
-                    className="w-full px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500"
-                  />
-                  <div className="relative">
-                    <Link className="w-2.5 h-2.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={driver3Photo}
-                      onChange={(e) => setDriver3Photo(e.target.value)}
-                      placeholder={`${CDN_BASE_URL}/driver3.png`}
-                      className="w-full pl-6 pr-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
+            ))}
           </div>
 
           <div className="flex gap-2 mt-1">
@@ -645,9 +585,9 @@ export const EndurancePanel: React.FC = () => {
                     >
                       #{car.car_number}
                     </div>
-                    {matchedTeam?.logo_url && (
+                    {sanitizeImageUrl(matchedTeam?.logo_url) && (
                       <img
-                        src={matchedTeam.logo_url}
+                        src={sanitizeImageUrl(matchedTeam?.logo_url)}
                         alt=""
                         className="w-7 h-7 object-contain rounded bg-zinc-950/80 p-0.5 border border-zinc-800 shrink-0"
                       />
@@ -719,7 +659,7 @@ export const EndurancePanel: React.FC = () => {
                     {roster.map((driverName: string, dIdx: number) => {
                       const isActive = activeDriver?.toLowerCase().trim() === driverName.toLowerCase().trim();
                       const photos = car.driver_photos || [car.driver_1_photo, car.driver_2_photo, car.driver_3_photo];
-                      const photoUrl = photos?.[dIdx] || DRIVER_PLACEHOLDER_URL;
+                      const photoUrl = sanitizeImageUrl(photos?.[dIdx]) || DRIVER_PLACEHOLDER_URL;
 
                       return (
                         <div

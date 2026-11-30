@@ -4,7 +4,6 @@ import type {
   FlagsState,
   FlagEvents,
   DriverState,
-  ScoreboardItem,
   RaceDataPayload,
   ActivePenalty,
   YellowAlert,
@@ -40,25 +39,26 @@ export type ActiveModalType =
   | "confirmEnd"
   | "confirmReset"
   | null;
+export type AppRoute = "dashboard" | "director" | "login" | "obs" | "broadcast" | "statistik" | "stats";
 
 export interface RaceStore {
   // Connection
   isConnected: boolean;
   connectionStatus: "connected" | "disconnected" | "reconnecting";
-  
+
   // Race state
   flags: FlagsState;
   flagEvents: FlagEvents;
   drivers: DriverState[];
-  onlineUsers: number[]; // driver numbers
-  onlineAdmins: string[]; // operator usernames
+  onlineUsers: number[];
+  onlineAdmins: string[];
   raceState: "PreRace" | "Racing" | "Finished";
   leaderLap: number;
   totalLaps: number;
   logEntries: string[];
   activePenalty: ActivePenalty | null;
   yellowAlerts: YellowAlert[];
-  scoreboard: ScoreboardItem[];
+  inPitDrivers: number[];
   trackName: string | null;
   enduranceState: any | null;
   sessionMode: string;
@@ -88,8 +88,8 @@ export interface RaceStore {
   setIsAuthenticated: (val: boolean) => void;
   authLoading: boolean;
   setAuthLoading: (val: boolean) => void;
-  currentRoute: "dashboard" | "director" | "login" | "obs" | "broadcast" | "statistik" | "stats";
-  setCurrentRoute: (route: "dashboard" | "director" | "login" | "obs" | "broadcast" | "statistik" | "stats") => void;
+  currentRoute: AppRoute;
+  setCurrentRoute: (route: AppRoute) => void;
 
   // Management data
   users: DbUserSafe[];
@@ -102,24 +102,21 @@ export interface RaceStore {
   setConnected: (connected: boolean) => void;
   setConnectionStatus: (status: "connected" | "disconnected" | "reconnecting") => void;
   setRaceData: (payload: Partial<RaceDataPayload> & { online_users?: number[]; online_admins?: string[] }) => void;
-  updateScoreboard: (items: ScoreboardItem[]) => void;
   setSelectedDriverNumber: (num: number | null) => void;
   setBroadcastFocus: (focus: number | null) => void;
   setGraphicsActive: (active: boolean) => void;
   setShowGrid: (show: boolean) => void;
   setGridTitle: (title: string) => void;
   setGridTitleImage: (imageUrl: string) => void;
-  setSponsors: (sponsors: any[]) => void;
   setActivePanel: (panel: ActivePanelType) => void;
   setActiveModal: (modal: ActiveModalType) => void;
   setTrackName: (name: string | null) => void;
-  
+
   // Users & Spectators actions
   setUsers: (users: DbUserSafe[]) => void;
   setSpectators: (spectators: SpectatorTicket[]) => void;
   setTeams: (teams: TeamItem[]) => void;
   setLogEntries: (entries: string[]) => void;
-  addLogEntry: (entry: string) => void;
   clearLogEntries: () => void;
 
   // Chat actions
@@ -157,6 +154,19 @@ const initialFlagEvents: FlagEvents = {
   sequence_start_time: 0,
 };
 
+const toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const MAX_TOASTS = 5;
+
+function mergeShallowIfChanged<T extends object>(prev: T, patch?: Partial<T>): T {
+  if (!patch) return prev;
+  for (const key of Object.keys(patch) as Array<keyof T>) {
+    if (prev[key] !== patch[key]) {
+      return { ...prev, ...patch };
+    }
+  }
+  return prev;
+}
+
 export const useRaceStore = create<RaceStore>((set, get) => ({
   isConnected: false,
   connectionStatus: "disconnected",
@@ -171,7 +181,7 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
   logEntries: [],
   activePenalty: null,
   yellowAlerts: [],
-  scoreboard: [],
+  inPitDrivers: [],
   trackName: null,
   enduranceState: null,
   sessionMode: "sprint",
@@ -186,10 +196,11 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
   activePanel: null,
   activeModal: null,
   confirmConfig: null,
+  editingDriver: null,
+  setEditingDriver: (driver) => set({ editingDriver: driver }),
   openConfirm: (config) => set({ confirmConfig: config }),
   closeConfirm: () => set({ confirmConfig: null }),
 
-  // Auth default: not authenticated, route starts at login
   currentUser: null,
   isAuthenticated: false,
   authLoading: true,
@@ -200,13 +211,9 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
       isAuthenticated: val,
       currentRoute: !val
         ? "login"
-        : state.currentRoute === "director"
-        ? "director"
-        : state.currentRoute === "dashboard"
-        ? "dashboard"
         : state.currentRoute === "login"
-        ? "dashboard"
-        : state.currentRoute,
+          ? "dashboard"
+          : state.currentRoute,
     })),
   setAuthLoading: (val) => set({ authLoading: val }),
   setCurrentRoute: (route) => set({ currentRoute: route }),
@@ -230,54 +237,42 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
     }),
 
   setRaceData: (payload) =>
-    set((state) => {
-      let flagsSame = true;
-      if (payload.flags) {
-        for (const k of Object.keys(payload.flags)) {
-          if ((state.flags as any)[k] !== (payload.flags as any)[k]) {
-            flagsSame = false;
-            break;
-          }
-        }
-      }
-      const newFlags = payload.flags ? (flagsSame ? state.flags : { ...state.flags, ...payload.flags }) : state.flags;
-
-      let eventsSame = true;
-      if (payload.flag_events) {
-        for (const k of Object.keys(payload.flag_events)) {
-          if ((state.flagEvents as any)[k] !== (payload.flag_events as any)[k]) {
-            eventsSame = false;
-            break;
-          }
-        }
-      }
-      const newEvents = payload.flag_events ? (eventsSame ? state.flagEvents : { ...state.flagEvents, ...payload.flag_events }) : state.flagEvents;
-
-      return {
-        flags: newFlags,
-        flagEvents: newEvents,
-        drivers: payload.drivers !== undefined ? payload.drivers : state.drivers,
-        onlineUsers: payload.online_users !== undefined ? payload.online_users : state.onlineUsers,
-        onlineAdmins: payload.online_admins !== undefined ? payload.online_admins : state.onlineAdmins,
-        raceState: payload.race_state !== undefined ? payload.race_state : state.raceState,
-        leaderLap: payload.leader_lap !== undefined ? payload.leader_lap : state.leaderLap,
-        totalLaps: payload.total_laps !== undefined ? payload.total_laps : state.totalLaps,
-        logEntries: payload.log_entries !== undefined ? payload.log_entries : state.logEntries,
-        activePenalty: payload.active_penalty !== undefined ? payload.active_penalty : state.activePenalty,
-        yellowAlerts: payload.yellow_alerts !== undefined ? payload.yellow_alerts : state.yellowAlerts,
-        scoreboard: payload.scoreboard !== undefined ? payload.scoreboard : state.scoreboard,
-        enduranceState: payload.endurance_state !== undefined ? payload.endurance_state : state.enduranceState,
-        sessionMode: payload.session_mode !== undefined ? payload.session_mode : state.sessionMode,
-        broadcastFocus: payload.broadcast_focus !== undefined ? payload.broadcast_focus : (payload.focus !== undefined ? payload.focus : state.broadcastFocus),
-        graphicsActive: payload.graphics_active !== undefined ? payload.graphics_active : state.graphicsActive,
-        showGrid: payload.show_grid !== undefined ? Boolean(payload.show_grid) : state.showGrid,
-        gridTitle: payload.grid_title !== undefined && payload.grid_title ? payload.grid_title : state.gridTitle,
-        gridTitleImage: payload.grid_title_image !== undefined ? payload.grid_title_image : state.gridTitleImage,
-        sponsors: payload.sponsors !== undefined ? payload.sponsors : state.sponsors,
-      };
-    }),
-
-  updateScoreboard: (items) => set({ scoreboard: items }),
+    set((state) => ({
+      flags: mergeShallowIfChanged(state.flags, payload.flags),
+      flagEvents: mergeShallowIfChanged(state.flagEvents, payload.flag_events),
+      drivers: payload.drivers ?? state.drivers,
+      onlineUsers: payload.online_users ?? state.onlineUsers,
+      onlineAdmins: payload.online_admins ?? state.onlineAdmins,
+      raceState: payload.race_state ?? state.raceState,
+      leaderLap: payload.leader_lap ?? state.leaderLap,
+      totalLaps: payload.total_laps ?? state.totalLaps,
+      logEntries: payload.log_entries ?? state.logEntries,
+      activePenalty: payload.active_penalty !== undefined ? payload.active_penalty : state.activePenalty,
+      yellowAlerts: payload.yellow_alerts ?? state.yellowAlerts,
+      inPitDrivers:
+        payload.session_mode === "endurance" && Array.isArray(payload.endurance_state?.cars)
+          ? payload.endurance_state.cars
+              .filter((c: any) => Boolean(c.in_pit))
+              .map((c: any) => Number(c.car_number))
+          : Array.isArray((payload as any).drivers_telemetry)
+            ? (payload as any).drivers_telemetry
+                .filter((t: any) => Boolean(t.in_pit))
+                .map((t: any) => Number(t.driver_id))
+            : state.inPitDrivers,
+      enduranceState: payload.endurance_state !== undefined ? payload.endurance_state : state.enduranceState,
+      sessionMode: payload.session_mode ?? state.sessionMode,
+      broadcastFocus:
+        payload.broadcast_focus !== undefined
+          ? payload.broadcast_focus
+          : payload.focus !== undefined
+            ? payload.focus
+            : state.broadcastFocus,
+      graphicsActive: payload.graphics_active ?? state.graphicsActive,
+      showGrid: payload.show_grid !== undefined ? Boolean(payload.show_grid) : state.showGrid,
+      gridTitle: payload.grid_title ? payload.grid_title : state.gridTitle,
+      gridTitleImage: payload.grid_title_image !== undefined ? payload.grid_title_image : state.gridTitleImage,
+      sponsors: payload.sponsors ?? state.sponsors,
+    })),
 
   setSelectedDriverNumber: (num) => set({ selectedDriverNumber: num }),
   setBroadcastFocus: (focus) => set({ broadcastFocus: focus }),
@@ -285,7 +280,6 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
   setShowGrid: (show) => set({ showGrid: show }),
   setGridTitle: (title) => set({ gridTitle: title }),
   setGridTitleImage: (imageUrl) => set({ gridTitleImage: imageUrl }),
-  setSponsors: (sponsors) => set({ sponsors }),
 
   setActivePanel: (panel) =>
     set((state) => ({
@@ -293,16 +287,12 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
     })),
 
   setActiveModal: (modal) => set({ activeModal: modal }),
-  editingDriver: null,
-  setEditingDriver: (driver) => set({ editingDriver: driver }),
-
   setTrackName: (name) => set({ trackName: name }),
 
   setUsers: (users) => set({ users }),
   setSpectators: (spectators) => set({ spectators }),
   setTeams: (teams) => set({ teams }),
   setLogEntries: (entries) => set({ logEntries: entries }),
-  addLogEntry: (entry) => set((state) => ({ logEntries: [...state.logEntries, entry] })),
   clearLogEntries: () => set({ logEntries: [] }),
 
   setChatHistory: (messages) => set({ chatMessages: messages }),
@@ -321,22 +311,38 @@ export const useRaceStore = create<RaceStore>((set, get) => ({
     })),
 
   addToast: (message, type = "info") => {
-    const id = Math.random().toString(36).substring(2, 9);
-    set((state) => ({
-      toasts: [...state.toasts, { id, message, type }],
-    }));
-    setTimeout(() => {
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+    set((state) => {
+      const next = [...state.toasts, { id, message, type }];
+      if (next.length > MAX_TOASTS) {
+        const evicted = next.splice(0, next.length - MAX_TOASTS);
+        for (const item of evicted) {
+          const timer = toastTimers.get(item.id);
+          if (timer) {
+            clearTimeout(timer);
+            toastTimers.delete(item.id);
+          }
+        }
+      }
+      return { toasts: next };
+    });
+    const timer = setTimeout(() => {
+      toastTimers.delete(id);
       get().removeToast(id);
     }, 4000);
+    toastTimers.set(id, timer);
   },
 
-  removeToast: (id) =>
+  removeToast: (id) => {
+    const timer = toastTimers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimers.delete(id);
+    }
     set((state) => ({
       toasts: state.toasts.filter((t) => t.id !== id),
-    })),
-
-  getActiveFlagName: () => {
-    const { flags } = get();
-    return resolveActiveFlag(flags).label;
+    }));
   },
+
+  getActiveFlagName: () => resolveActiveFlag(get().flags).label,
 }));

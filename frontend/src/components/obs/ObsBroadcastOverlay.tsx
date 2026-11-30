@@ -6,33 +6,23 @@ import { ObsInPitStack } from "./ObsInPitStack";
 import { ObsEventLowerThird } from "./ObsEventLowerThird";
 import { ObsBattleBar } from "./ObsBattleBar";
 import { ObsStartingGrid } from "./ObsStartingGrid";
-import { RawTelemetryInput } from "./useTelemetryLerp";
-import { useAutonomousDirector, CarPosRow } from "./useAutonomousDirector";
+import type { RawTelemetryInput } from "./useTelemetryLerp";
+import { useAutonomousDirector, type CarPosRow } from "./useAutonomousDirector";
 import { BaseWebSocket } from "../../services/baseWebSocket";
 import { getTeamLogo } from "../../config/cdn";
-
-// rpm uplink may arrive as 0-1 normalized, raw RPM (>1.5), -1 unknown, or null.
-function normalizeRpm(raw: unknown): number {
-  if (typeof raw !== "number" || Number.isNaN(raw)) return 0;
-  if (raw < 0) return 0;
-  if (raw > 1.5) return Math.max(0, Math.min(1, raw / 13000));
-  return Math.max(0, Math.min(1, raw));
-}
-
-function normalizeGear(raw: unknown): number {
-  if (typeof raw !== "number" || Number.isNaN(raw)) return 0;
-  if (raw === -99) return 0;
-  return raw;
-}
-
-interface TowerRow extends TowerDriverEntry {
-  _dRace: number;
-}
+import { formatF1Name } from "../../utils/formatters";
+import {
+  computeStandingGaps,
+  normalizeGear,
+  normalizeRpm,
+  sanitizeImageUrl,
+  sortNonEnduranceDrivers,
+} from "../../utils/telemetry";
 
 const SEQ_GRACE_MS = 2000;
+const POS_FRESH_MS = 2500;
 
 export const ObsBroadcastOverlay: React.FC = () => {
-  // URL params. Tower removed: ?tower=1 is now a no-op kept for old bookmarks.
   const [params] = useState(() => {
     if (typeof window === "undefined") {
       return {
@@ -65,14 +55,15 @@ export const ObsBroadcastOverlay: React.FC = () => {
 
   const [raceState, setRaceState] = useState<any>(null);
   const [posFrame, setPosFrame] = useState<CarPosRow[]>([]);
-  const [posAt, setPosAt] = useState(0);
+  const [hasFreshPos, setHasFreshPos] = useState(false);
+  const posFreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+
     const applyData = (data: any) => {
       if (!data || typeof data !== "object") return;
       if (data.type === "pos" && Array.isArray(data.cars)) {
-        // Row: [num, x, y, d, speed, rpm, gear, in_pit, sector]
         const parsed: CarPosRow[] = data.cars.map((row: any[]) => ({
           number: row[0],
           x: row[1],
@@ -85,19 +76,20 @@ export const ObsBroadcastOverlay: React.FC = () => {
           sector: row[8],
         }));
         setPosFrame(parsed);
-        setPosAt(Date.now());
+        setHasFreshPos(true);
+        if (posFreshTimerRef.current) clearTimeout(posFreshTimerRef.current);
+        posFreshTimerRef.current = setTimeout(() => setHasFreshPos(false), POS_FRESH_MS);
       } else if (data.type === "state") {
         setRaceState(data);
       }
     };
 
     const onMessage = (data: any) => {
-      // Ignore incoming live WebSocket packets if mock testing mode is active
-      if (typeof window !== "undefined" && (window as any).__obsMockActive) return;
+      if (import.meta.env.DEV && (window as any).__obsMockActive) return;
       applyData(data);
     };
 
-    if (typeof window !== "undefined") {
+    if (import.meta.env.DEV) {
       (window as any).__sendObsMock = (data: any) => {
         (window as any).__obsMockActive = true;
         applyData(data);
@@ -107,13 +99,14 @@ export const ObsBroadcastOverlay: React.FC = () => {
       };
     }
 
-    const wsClient = new BaseWebSocket({
-      role: "live",
-      onMessage,
-    });
+    const wsClient = new BaseWebSocket({ role: "live", onMessage });
     wsClient.connect();
     return () => {
-      if (typeof window !== "undefined") {
+      if (posFreshTimerRef.current) {
+        clearTimeout(posFreshTimerRef.current);
+        posFreshTimerRef.current = null;
+      }
+      if (import.meta.env.DEV) {
         delete (window as any).__sendObsMock;
         delete (window as any).__setObsMockActive;
         delete (window as any).__obsMockActive;
@@ -125,22 +118,16 @@ export const ObsBroadcastOverlay: React.FC = () => {
   const towerDrivers = useMemo<TowerDriverEntry[]>(() => {
     if (!raceState) return [];
 
-    const driversMap = new Map<number, any>();
-    (raceState.drivers || []).forEach((d: any) => driversMap.set(d.number, d));
-
     const telemMap = new Map<number, any>();
     (raceState.drivers_telemetry || []).forEach((t: any) => telemMap.set(t.driver_id, t));
 
     const posMap = new Map<number, CarPosRow>();
     posFrame.forEach((p) => posMap.set(p.number, p));
 
-    if (raceState.session_mode === "endurance" && raceState.endurance_state?.cars) {
-      const endCars = raceState.endurance_state?.cars || [];
-      const list: TowerRow[] = endCars.map((c: any) => {
+    if (raceState.session_mode === "endurance" && Array.isArray(raceState.endurance_state?.cars)) {
+      const list: TowerDriverEntry[] = raceState.endurance_state.cars.map((c: any) => {
         const posRow = posMap.get(c.car_number);
         const activeName = c.active_driver || c.team_name || `CAR ${c.car_number}`;
-        const gap = c.gap_to_overall_leader ?? c.gap_to_leader ?? 0;
-        const interval = c.interval_overall ?? c.interval ?? 0;
         const isFastest = Boolean(
           raceState.fastest_lap_holder &&
             (raceState.fastest_lap_holder === activeName ||
@@ -151,98 +138,111 @@ export const ObsBroadcastOverlay: React.FC = () => {
           activeIdx >= 0 && Array.isArray(c.driver_photos) && c.driver_photos[activeIdx]
             ? c.driver_photos[activeIdx]
             : (Array.isArray(c.driver_photos) ? c.driver_photos[0] : "") || "";
+
         return {
           number: c.car_number,
           name: activeName,
-          shortName: String(activeName).slice(0, 3).toUpperCase(),
+          shortName: formatF1Name(activeName) || String(activeName).slice(0, 3).toUpperCase(),
           team: c.team_name,
-          teamLogoUrl: c.logo_url || getTeamLogo(c.team_name),
+          teamLogoUrl: sanitizeImageUrl(c.logo_url || getTeamLogo(c.team_name)),
           color: c.color || "#E10600",
-          photoUrl: activePhoto,
+          photoUrl: sanitizeImageUrl(activePhoto),
           position: c.overall_position || 1,
-          gap,
-          interval,
+          gap: c.gap_to_overall_leader ?? c.gap_to_leader ?? 0,
+          interval: c.interval_overall ?? c.interval ?? 0,
           lastLap: c.last_lap_time ?? 0,
           bestLap: c.best_lap ?? null,
           isFastestLap: isFastest,
           inPit: Boolean(posRow ? posRow.in_pit : c.in_pit),
           posChange: 0,
           carClass: c.car_class,
-          _dRace: c.d_race_m || 0,
         };
       });
       list.sort((a, b) => a.position - b.position);
       return list;
     }
 
-    const list: TowerRow[] = Array.from(driversMap.values()).map((d) => {
+    const mode = raceState.session_mode || "sprint";
+    const driversList: any[] = Array.isArray(raceState.drivers) ? raceState.drivers : [];
+    const candidates = driversList.map((d) => {
       const telem = telemMap.get(d.number);
       const posRow = posMap.get(d.number);
-      const dRace = posRow?.d_race_m ?? telem?.d_race_m ?? 0;
-      // Prefer authoritative server gap; fall back to legacy CEF time_diff (ms).
-      const gap =
-        typeof telem?.gap_to_leader === "number"
-          ? telem.gap_to_leader
-          : (telem?.time_diff ?? 0) / 1000.0;
-      const inPit = Boolean(posRow ? posRow.in_pit : telem?.in_pit);
-      const isFastest = Boolean(
-        raceState?.fastest_lap_holder &&
-          (raceState.fastest_lap_holder === d.name || raceState.fastest_lap_holder_id === d.number)
-      );
       return {
-        number: d.number,
-        name: d.name,
-        shortName: String(d.name).slice(0, 3).toUpperCase(),
-        team: d.team,
-        teamLogoUrl: getTeamLogo(d.team),
-        color: d.color || "#E10600",
-        photoUrl: d.photo_url || "",
-        position: d.grid_position || 1,
-        gap,
-        interval: gap,
-        lastLap: telem?.last_lap_time ?? 0,
+        driver: d,
+        telem,
+        posRow,
+        driverNumber: d.number,
+        gridPosition: d.grid_position || 0,
+        currentLap: telem?.current_lap ?? 0,
+        dRaceM: posRow?.d_race_m ?? telem?.d_race_m ?? 0,
+        speedMps: posRow?.speed ?? telem?.speed_mps ?? 0,
+        isFinished: Boolean(telem?.is_finished),
+        finishOrderIdx: telem?.finish_order_idx ?? null,
         bestLap: telem?.best_lap ?? null,
-        isFastestLap: isFastest,
-        inPit,
-        posChange: 0,
-        _dRace: dRace,
+        lastLapRecordedAt: telem?.last_lap_recorded_at ?? 0,
+        gapToLeader: typeof telem?.gap_to_leader === "number" ? telem.gap_to_leader : 0,
+        interval: typeof telem?.interval === "number" ? telem.interval : 0,
+        lapsBehindLeader: telem?.laps_behind_leader ?? 0,
+        lapsBehindPrev: telem?.laps_behind_prev ?? 0,
+        timeDiffMs: telem?.time_diff ?? 0,
       };
     });
 
-    // Sort by distance, then recompute interval as gap-to-car-ahead.
-    // Clamp negative deltas to 0 so out-of-order snapshots don't show junk.
-    list.sort((a, b) => b._dRace - a._dRace);
-    let prevGap = 0;
-    list.forEach((entry, idx) => {
-      entry.position = idx + 1;
-      if (idx === 0) {
-        entry.interval = 0;
-        prevGap = entry.gap;
-      } else {
-        entry.interval = Math.max(0, entry.gap - prevGap);
-        prevGap = entry.gap;
-      }
-    });
+    const sorted = sortNonEnduranceDrivers(candidates, mode);
+    const gaps = computeStandingGaps(sorted, mode);
 
-    return list;
+    return sorted.map((item, idx) => {
+      const { driver: d, telem, posRow } = item;
+      const computed = gaps[idx];
+      const isFastest = Boolean(
+        telem?.is_fastest_overall ||
+          (raceState?.fastest_lap_holder &&
+            (raceState.fastest_lap_holder === d.name ||
+              raceState.fastest_lap_holder_id === d.number))
+      );
+
+      return {
+        number: d.number,
+        name: d.name,
+        shortName: formatF1Name(d.name) || String(d.name).slice(0, 3).toUpperCase(),
+        team: d.team,
+        teamLogoUrl: sanitizeImageUrl(telem?.logo_url || getTeamLogo(d.team)),
+        color: d.color || "#E10600",
+        photoUrl: sanitizeImageUrl(d.photo_url || ""),
+        position: idx + 1,
+        gap: computed.gapToLeader,
+        interval: computed.interval,
+        lastLap: telem?.last_lap_time ?? 0,
+        bestLap: telem?.best_lap ?? null,
+        isFastestLap: isFastest,
+        inPit: Boolean(posRow ? posRow.in_pit : telem?.in_pit),
+        posChange: 0,
+      };
+    });
   }, [raceState, posFrame]);
 
   const director = useAutonomousDirector(towerDrivers, raceState, posFrame, params);
 
-  // Keep start gantry mounted briefly after seqStartTime resets so
-  // "LIGHTS OUT" is visible instead of unmounting instantly.
+  // Keep start gantry mounted briefly after seqStartTime resets so "LIGHTS OUT" remains visible.
   const seqStartTime = director.p1Data?.seqStartTime ?? 0;
-  const seqEndAtRef = useRef(0);
+  const [seqGraceActive, setSeqGraceActive] = useState(false);
   const prevSeqRef = useRef(0);
-  if (prevSeqRef.current > 0 && seqStartTime === 0 && seqEndAtRef.current === 0) {
-    seqEndAtRef.current = Date.now();
-  }
-  if (seqStartTime > 0) {
-    seqEndAtRef.current = 0;
-  }
-  prevSeqRef.current = seqStartTime;
-  const seqVisible =
-    seqStartTime > 0 || (seqEndAtRef.current > 0 && Date.now() - seqEndAtRef.current < SEQ_GRACE_MS);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (seqStartTime > 0) {
+      setSeqGraceActive(false);
+    } else if (prevSeqRef.current > 0) {
+      setSeqGraceActive(true);
+      timer = setTimeout(() => setSeqGraceActive(false), SEQ_GRACE_MS);
+    }
+    prevSeqRef.current = seqStartTime;
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [seqStartTime]);
+
+  const seqVisible = seqStartTime > 0 || seqGraceActive;
 
   const focusTelemetry = useMemo<RawTelemetryInput>(() => {
     if (!director.cockpitFocusDriver) {
@@ -257,14 +257,12 @@ export const ObsBroadcastOverlay: React.FC = () => {
     const rawGear = posRow && posRow.gear !== -99 ? posRow.gear : (telem?.gear ?? 0);
     return {
       speedMps: posRow?.speed ?? telem?.speed_mps ?? 0,
-      rpm: normalizeRpm(rawRpm),
-      gear: normalizeGear(rawGear),
+      rpm: normalizeRpm(rawRpm, 13000) / 13000,
+      gear: normalizeGear(rawGear) ?? 0,
       speedUnit: "mph",
     };
   }, [director.cockpitFocusDriver, posFrame, raceState]);
 
-  // Gate HUD until live data is fresh so we never show "0 km/h / N".
-  const hasFreshPos = posAt > 0 && Date.now() - posAt < 2500;
   const hasFocusTelem = (raceState?.drivers_telemetry || []).some(
     (t: any) => t.driver_id === director.cockpitFocusDriver?.number
   );
@@ -292,10 +290,7 @@ export const ObsBroadcastOverlay: React.FC = () => {
       data-director-status={director.directorStatus}
       data-priority-level={director.activePriorityLevel}
       className="relative w-screen h-screen overflow-hidden pointer-events-none select-none cursor-default"
-      style={{
-        background: "transparent",
-        backgroundColor: "transparent",
-      }}
+      style={{ background: "transparent", backgroundColor: "transparent" }}
     >
       {params.showBanners && director.p1Data && (director.p1Data.stewardsBanner || seqVisible) && (
         <div className="absolute top-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none">
@@ -312,17 +307,14 @@ export const ObsBroadcastOverlay: React.FC = () => {
           <ObsStartingGrid
             cars={director.gridCars}
             sessionTitle={raceState?.grid_title || "STARTING GRID"}
-            sessionTitleImage={raceState?.grid_title_image || ""}
+            sessionTitleImage={sanitizeImageUrl(raceState?.grid_title_image || "")}
             sponsors={raceState?.sponsors}
           />
         </div>
       )}
 
       {director.activeInPitCars.length > 0 && (
-        <div
-          className="absolute left-6 z-30 pointer-events-none"
-          style={{ bottom: "260px" }}
-        >
+        <div className="absolute left-6 z-30 pointer-events-none" style={{ bottom: "260px" }}>
           <ObsInPitStack cars={director.activeInPitCars} />
         </div>
       )}
