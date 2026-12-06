@@ -48,21 +48,27 @@ export const AdminDashboard: React.FC = () => {
   }, [setRaceData, setUsers, setTeams, setTrackName]);
 
   return (
-    <div className="bg-[#090a0f] min-h-screen text-zinc-100 flex flex-col font-sans selection:bg-amber-500 selection:text-black">
+    <div className="bg-[#0A0D12] min-h-screen text-[#F3F6FA] flex flex-col font-sans selection:bg-amber-500 selection:text-black">
       <Sidebar />
       <Header />
 
-      <main className="ml-16 p-4 sm:p-5 flex-1 flex flex-col w-[calc(100%-4rem)] gap-4">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-          <FlagPreviewBar />
-          <FlagControlPanel />
+      <main className="ml-16 p-4 sm:p-5 flex-1 flex flex-col w-[calc(100%-4rem)] max-w-[1680px] gap-4">
+        {/* Top Race Operations Strip: Live Status + Flag Directives */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          <div className="xl:col-span-5 flex flex-col">
+            <FlagPreviewBar />
+          </div>
+          <div className="xl:col-span-7 flex flex-col">
+            <FlagControlPanel />
+          </div>
         </div>
 
+        {/* Main Operations Workspace: Roster + Penalty Control */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch flex-1">
-          <div className="lg:col-span-8 flex flex-col h-full">
+          <div className="lg:col-span-8 flex flex-col">
             <DriverGrid />
           </div>
-          <div className="lg:col-span-4 flex flex-col h-full">
+          <div className="lg:col-span-4 flex flex-col">
             <PenaltyPanel />
           </div>
         </div>

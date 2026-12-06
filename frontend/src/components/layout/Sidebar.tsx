@@ -11,14 +11,17 @@ interface SidebarItem {
   title: string;
 }
 
-const SIDEBAR_ITEMS: SidebarItem[] = [
-  { id: "users", label: "Users", icon: Users, title: "User Management" },
-  { id: "race", label: "Race", icon: Flag, title: "Race Session" },
-  { id: "teams", label: "Teams", icon: Shield, title: "Team & Livery Management" },
-  { id: "endurance", label: "WEC", icon: Timer, title: "WEC Endurance Management" },
-  { id: "spectators", label: "Spect", icon: Ticket, title: "Spectator Management" },
-  { id: "log", label: "Log", icon: ClipboardList, title: "Event Log" },
-  { id: "chats", label: "Chats", icon: MessageSquare, title: "Chat Moderation" },
+const OPERATIONS_ITEMS: SidebarItem[] = [
+  { id: "race", label: "Sesi", icon: Flag, title: "Pengaturan Sesi Balap" },
+  { id: "endurance", label: "WEC", icon: Timer, title: "Manajemen Ketahanan WEC" },
+  { id: "teams", label: "Tim", icon: Shield, title: "Manajemen Tim & Livery" },
+];
+
+const ADMIN_ITEMS: SidebarItem[] = [
+  { id: "users", label: "Akun", icon: Users, title: "Manajemen Operator & Akun" },
+  { id: "spectators", label: "Tiket", icon: Ticket, title: "Tiket Penonton" },
+  { id: "log", label: "Log", icon: ClipboardList, title: "Catatan Kejadian" },
+  { id: "chats", label: "Chat", icon: MessageSquare, title: "Moderasi Obrolan" },
 ];
 
 export const Sidebar: React.FC = () => {
@@ -56,54 +59,72 @@ export const Sidebar: React.FC = () => {
     }
   };
 
+  const renderItem = (item: SidebarItem) => {
+    const Icon = item.icon;
+    const isActive = activePanel === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        data-panel={item.id}
+        onClick={() => handleToggle(item.id)}
+        title={item.title}
+        aria-label={item.title}
+        aria-pressed={isActive}
+        className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors w-full cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+          isActive
+            ? "bg-amber-500/15 text-amber-400 border-amber-500/40"
+            : "text-slate-400 hover:text-slate-100 hover:bg-[#161D29] border-transparent"
+        }`}
+      >
+        <Icon className="w-4 h-4" />
+        <span className="text-[10px] font-medium mt-1 whitespace-nowrap">{item.label}</span>
+      </button>
+    );
+  };
+
   return (
     <aside
       data-testid="sidebar"
-      className="fixed left-0 top-0 bottom-0 w-16 bg-zinc-950/90 backdrop-blur-md border-r border-zinc-800/80 z-40 flex flex-col items-center py-4 select-none"
+      aria-label="Panel alat balap"
+      className="fixed left-0 top-0 bottom-0 w-16 bg-[#0E131B] border-r border-[#1E2736] z-40 flex flex-col items-center py-3 select-none"
     >
-      <div className="flex flex-col gap-3 w-full px-2">
-        {SIDEBAR_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activePanel === item.id;
-          return (
-            <React.Fragment key={item.id}>
-              <button
-                data-panel={item.id}
-                onClick={() => handleToggle(item.id)}
-                title={item.title}
-                className={`relative flex flex-col items-center justify-center p-2 rounded-md transition-colors group w-full cursor-pointer ${
-                  isActive
-                    ? "bg-zinc-800 text-zinc-100 border border-zinc-700"
-                    : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 border border-transparent"
-                }`}
-              >
-                <Icon className="w-4 h-4 transition-transform duration-150 group-hover:scale-105" />
-                <span className="text-[10px] font-medium tracking-tight mt-1 font-sans">{item.label}</span>
-              </button>
-              {item.id === "race" && (
-                <button
-                  data-testid="nav-director"
-                  onClick={handleOpenDirector}
-                  title="OBS Broadcast Director (/director)"
-                  className="relative flex flex-col items-center justify-center p-2 rounded-md transition-colors group w-full cursor-pointer text-zinc-400 hover:text-purple-300 hover:bg-zinc-800/50 border border-transparent"
-                >
-                  <Tv className="w-4 h-4 transition-transform duration-150 group-hover:scale-105 text-purple-400" />
-                  <span className="text-[10px] font-medium tracking-tight mt-1 font-sans">OBS</span>
-                </button>
-              )}
-            </React.Fragment>
-          );
-        })}
+      {/* Primary Operations Group */}
+      <div className="flex flex-col gap-1.5 w-full px-1.5">
+        {OPERATIONS_ITEMS.map(renderItem)}
+
+        <button
+          type="button"
+          data-testid="nav-director"
+          onClick={handleOpenDirector}
+          title="Studio Siaran OBS (/director)"
+          aria-label="Studio Siaran OBS"
+          className="flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors w-full cursor-pointer border border-transparent text-slate-400 hover:text-amber-400 hover:bg-[#161D29] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+        >
+          <Tv className="w-4 h-4" />
+          <span className="text-[10px] font-medium mt-1 whitespace-nowrap">OBS</span>
+        </button>
       </div>
 
-      <div className="mt-auto w-full px-2 pt-3 border-t border-zinc-800/60 flex flex-col items-center">
+      {/* Divider */}
+      <div className="w-8 h-px bg-[#1E2736] my-2.5" />
+
+      {/* Administration Group */}
+      <div className="flex flex-col gap-1.5 w-full px-1.5">
+        {ADMIN_ITEMS.map(renderItem)}
+      </div>
+
+      {/* Bottom Logout */}
+      <div className="mt-auto w-full px-1.5 pt-2.5 border-t border-[#1E2736]">
         <button
+          type="button"
           onClick={requestLogout}
           data-testid="logout-btn"
-          title="Logout"
-          className="flex items-center justify-center p-2.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 hover:border-red-500/30 border border-transparent transition-colors group w-full cursor-pointer"
+          title="Keluar"
+          aria-label="Keluar"
+          className="flex items-center justify-center p-2.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/30 transition-colors w-full cursor-pointer"
         >
-          <LogOut className="w-4 h-4 transition-transform duration-150 group-hover:scale-110" />
+          <LogOut className="w-4 h-4" />
         </button>
       </div>
     </aside>

@@ -40,7 +40,7 @@ const ObsInPitCard: React.FC<ObsInPitCardProps> = React.memo(({ car }) => {
       <div className="flex items-stretch h-[28px]">
         {/* Car Number Box */}
         <div
-          className="w-[36px] flex items-center justify-center font-black text-sm text-white shrink-0 border border-white/40"
+          className="w-[36px] flex items-center justify-center font-black tabular-nums text-sm text-white shrink-0 border border-white/40"
           style={{ backgroundColor: teamColor }}
         >
           {car.number}
@@ -55,6 +55,7 @@ const ObsInPitCard: React.FC<ObsInPitCardProps> = React.memo(({ car }) => {
             <img
               src={car.teamLogoUrl}
               alt=""
+              referrerPolicy="no-referrer"
               className="h-4 max-w-[36px] object-contain shrink-0 filter drop-shadow-xs"
               onError={(e) => {
                 (e.currentTarget as HTMLElement).style.display = "none";
@@ -86,7 +87,7 @@ const ObsInPitCard: React.FC<ObsInPitCardProps> = React.memo(({ car }) => {
 
         <div className="flex items-baseline gap-0.5">
           <span
-            className={`font-mono text-3xl font-black tracking-tight ${
+            className={`font-mono tabular-nums text-3xl font-black tracking-tight ${
               car.isCompleted ? "text-emerald-400" : "text-white"
             }`}
           >

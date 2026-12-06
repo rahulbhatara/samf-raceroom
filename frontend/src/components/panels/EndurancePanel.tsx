@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from "react";
-import { Trophy, Plus, Trash2, ArrowRightLeft, ExternalLink, RefreshCw, CheckCircle, Car, Square, Edit2, Link, X } from "lucide-react";
+import { Trophy, Plus, Trash2, ArrowRightLeft, ExternalLink, RefreshCw, CheckCircle, Car, Square, Edit2, X } from "lucide-react";
 import { api } from "../../services/api";
 import { useRaceStore } from "../../stores/raceStore";
 import { requestConfirmation } from "../../utils/dialog";
-import { DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
+import { CDN_ICONS, DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
 import { formatLapTime } from "../../utils/formatters";
 import { sanitizeImageUrl } from "../../utils/telemetry";
+import { ActionButton, EmptyState, SafeImage } from "../ui/Primitives";
+import { EnduranceCarForm } from "./EnduranceCarForm";
 
 const EMPTY_SLOTS: [string, string, string] = ["", "", ""];
 
@@ -21,7 +23,6 @@ export const EndurancePanel: React.FC = () => {
   const enduranceState = useRaceStore((s) => s.enduranceState);
   const sessionMode = useRaceStore((s) => s.sessionMode);
 
-  // Form State
   const [carNumber, setCarNumber] = useState<number | "">("");
   const [gridPos, setGridPos] = useState<number | "">("");
   const [teamSelection, setTeamSelection] = useState("Custom");
@@ -38,7 +39,7 @@ export const EndurancePanel: React.FC = () => {
       const data = await api.getEnduranceCars();
       setCars(data);
     } catch {
-      addToast("Failed to load endurance cars", "error");
+      addToast("Gagal memuat daftar mobil ketahanan.", "error");
     } finally {
       setLoading(false);
     }
@@ -52,7 +53,7 @@ export const EndurancePanel: React.FC = () => {
         if (!cancelled) setCars(data);
       })
       .catch(() => {
-        if (!cancelled) addToast("Failed to load endurance cars", "error");
+        if (!cancelled) addToast("Gagal memuat daftar mobil ketahanan.", "error");
       });
     if (teams.length === 0) {
       api
@@ -137,18 +138,15 @@ export const EndurancePanel: React.FC = () => {
     } else {
       setTeamName(val);
       const matched = teams.find((t) => t.name === val);
-      if (matched) {
-        setColor(matched.color);
-      }
+      if (matched) setColor(matched.color);
     }
   };
 
-  const handleCustomTeamChange = (val: string) => {
-    setCustomTeamName(val);
-    setTeamName(val);
-  };
-
-  const updateSlot = (setter: React.Dispatch<React.SetStateAction<[string, string, string]>>, idx: number, val: string) => {
+  const updateSlot = (
+    setter: React.Dispatch<React.SetStateAction<[string, string, string]>>,
+    idx: number,
+    val: string
+  ) => {
     setter((prev) => {
       const next: [string, string, string] = [...prev] as [string, string, string];
       next[idx] = val;
@@ -160,7 +158,7 @@ export const EndurancePanel: React.FC = () => {
     e.preventDefault();
     const finalTeam = teamSelection === "Custom" ? customTeamName.trim() : teamName.trim();
     if (carNumber === "" || Number(carNumber) <= 0 || !finalTeam || !driverNames[0].trim()) {
-      addToast("Car number, team name, and Driver 1 are required", "warning");
+      addToast("Nomor mobil, nama tim, dan Pembalap 1 wajib diisi.", "warning");
       return;
     }
 
@@ -170,7 +168,7 @@ export const EndurancePanel: React.FC = () => {
       if (raw) {
         const clean = sanitizeImageUrl(raw);
         if (!clean) {
-          addToast(`Driver ${i + 1} photo URL is invalid`, "warning");
+          addToast(`URL foto Pembalap ${i + 1} tidak valid.`, "warning");
           return;
         }
         sanitizedPhotos[i] = clean;
@@ -194,16 +192,17 @@ export const EndurancePanel: React.FC = () => {
     try {
       if (editingCarNumber !== null) {
         await api.updateEnduranceCar(payload);
-        addToast(`Car #${carNumber} updated`, "success");
+        addToast(`Mobil #${carNumber} berhasil diperbarui.`, "success");
       } else {
         await api.addEnduranceCar(payload);
-        addToast(`Car #${carNumber} registered`, "success");
+        addToast(`Mobil #${carNumber} berhasil didaftarkan.`, "success");
       }
       handleResetForm();
       loadCars();
     } catch (err: any) {
       addToast(
-        err?.message || (editingCarNumber !== null ? "Failed to update endurance car" : "Failed to register endurance car"),
+        err?.message ||
+          (editingCarNumber !== null ? "Gagal memperbarui mobil WEC." : "Gagal mendaftarkan mobil WEC."),
         "error"
       );
     }
@@ -211,17 +210,18 @@ export const EndurancePanel: React.FC = () => {
 
   const handleDeleteCar = (cNum: number, tName: string) => {
     requestConfirmation({
-      title: `DELETE CAR #${cNum}?`,
-      message: `Delete Car #${cNum} (${tName})?`,
-      confirmText: "DELETE CAR",
+      title: `Hapus Mobil #${cNum}?`,
+      message: `Hapus mobil #${cNum} (${tName}) dari daftar WEC?`,
+      confirmText: "Hapus",
+      cancelText: "Batal",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.deleteEnduranceCar(cNum);
-          addToast(`Car #${cNum} deleted`, "info");
+          addToast(`Mobil #${cNum} dihapus.`, "info");
           loadCars();
         } catch {
-          addToast("Failed to delete car", "error");
+          addToast("Gagal menghapus mobil.", "error");
         }
       },
     });
@@ -229,17 +229,18 @@ export const EndurancePanel: React.FC = () => {
 
   const handleClearCars = () => {
     requestConfirmation({
-      title: "CLEAR ALL ENDURANCE CARS?",
-      message: "Are you sure you want to clear ALL endurance cars?",
-      confirmText: "CLEAR ALL",
+      title: "Hapus Semua Mobil WEC?",
+      message: "Apakah Anda yakin ingin menghapus seluruh mobil ketahanan yang terdaftar?",
+      confirmText: "Hapus Semua",
+      cancelText: "Batal",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.clearEnduranceCars();
-          addToast("All endurance cars cleared", "info");
+          addToast("Seluruh mobil ketahanan dihapus.", "info");
           loadCars();
         } catch {
-          addToast("Failed to clear cars", "error");
+          addToast("Gagal menghapus daftar mobil.", "error");
         }
       },
     });
@@ -249,359 +250,192 @@ export const EndurancePanel: React.FC = () => {
     try {
       if (sessionMode === "endurance") {
         await api.setSessionMode("sprint");
-        addToast("Switched to Sprint Race Mode", "info");
+        addToast("Beralih ke Mode Balap Sprint.", "info");
       } else {
         await api.setSessionMode("endurance");
-        addToast("WEC Endurance Mode Activated!", "success");
+        addToast("Mode Ketahanan WEC diaktifkan.", "success");
       }
     } catch {
-      addToast("Failed to switch session mode", "error");
+      addToast("Gagal mengubah mode sesi.", "error");
     }
   };
 
   const handleManualSwap = async (cNum: number, nextDriver: string) => {
     try {
       await api.manualSwap(cNum, nextDriver);
-      addToast(`Car #${cNum} driver swapped to ${nextDriver}`, "success");
+      addToast(`Pembalap mobil #${cNum} diganti ke ${nextDriver}.`, "success");
     } catch {
-      addToast("Failed to swap driver", "error");
+      addToast("Gagal mengganti pembalap aktif.", "error");
     }
   };
 
   return (
     <div data-testid="panel-endurance" className="flex flex-col h-full gap-4 select-none overflow-y-auto pr-1">
-      {/* Top Banner & Mode Switch */}
-      <div className="p-3 rounded-xl bg-gradient-to-r from-red-950/40 via-zinc-900/60 to-zinc-900/40 border border-red-500/30 flex flex-col gap-2">
-        <div className="flex items-center justify-between">
+      {/* Mode Banner */}
+      <div className="p-3.5 rounded-xl bg-[#11161F] border border-[#1E2736] flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-red-500" />
-            <span className="font-orbitron font-bold text-xs tracking-wider text-white">
-              FIA WEC ENDURANCE
-            </span>
+            <Trophy className="w-4 h-4 text-amber-400" />
+            <span className="font-orbitron font-bold text-xs text-[#F3F6FA]">Mode Ketahanan WEC</span>
           </div>
-          <span className={`px-2 py-0.5 rounded text-[9px] font-f1-bold tracking-widest uppercase border ${
-            sessionMode === "endurance"
-              ? "bg-red-500/20 text-red-400 border-red-500/30"
-              : "bg-zinc-800 text-zinc-400 border-zinc-700"
-          }`}>
-            {sessionMode === "endurance" ? (enduranceState?.phase || "ACTIVE") : "SPRINT"}
+          <span
+            className={`text-[11px] font-mono font-semibold ${
+              sessionMode === "endurance" ? "text-emerald-400" : "text-slate-400"
+            }`}
+          >
+            {sessionMode === "endurance" ? enduranceState?.phase || "AKTIF" : "SPRINT"}
           </span>
         </div>
 
-        <div className="flex gap-2 mt-1">
-          <button
+        <div className="flex gap-2">
+          <ActionButton
+            variant={sessionMode === "endurance" ? "secondary" : "primary"}
+            size="sm"
+            fullWidth
             onClick={handleToggleMode}
-            className={`flex-1 py-2 px-2.5 rounded-lg text-[10px] font-orbitron font-bold tracking-wider transition-all flex items-center justify-center gap-1 cursor-pointer shadow-sm ${
-              sessionMode === "endurance"
-                ? "bg-amber-600 hover:bg-amber-500 text-black font-extrabold"
-                : "bg-red-600 hover:bg-red-500 text-white"
-            }`}
           >
             {sessionMode === "endurance" ? (
               <>
-                <Square className="w-3.5 h-3.5 fill-black" />
-                <span>SPRINT</span>
+                <Square className="w-3.5 h-3.5" />
+                <span>Kembali ke Sprint</span>
               </>
             ) : (
               <>
                 <CheckCircle className="w-3.5 h-3.5" />
-                <span>WEC</span>
+                <span>Aktifkan Mode WEC</span>
               </>
             )}
-          </button>
+          </ActionButton>
 
           <a
             href="/endurance"
             target="_blank"
             rel="noreferrer"
-            className="py-2 px-3 rounded-lg text-[10px] font-orbitron font-bold tracking-wider bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition-all flex items-center justify-center gap-1 cursor-pointer"
+            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-[#161D29] hover:bg-[#1C2534] text-slate-200 border border-[#273244] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>OVERLAY</span>
+            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+            <span>Overlay</span>
           </a>
         </div>
       </div>
 
-      {/* Action Bar: Register Car Toggle */}
+      {/* Action Bar */}
       <div className="flex gap-2">
-        <button
+        <ActionButton
+          variant={showAddForm ? "secondary" : "primary"}
+          size="md"
+          fullWidth
           onClick={handleToggleAddForm}
-          className="flex-1 py-2.5 px-3 rounded-xl text-xs font-orbitron font-bold tracking-wider bg-amber-500 hover:bg-amber-400 text-black active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(245,158,11,0.2)]"
         >
           {showAddForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          <span>{showAddForm ? "CLOSE FORM" : "REGISTER CAR"}</span>
-        </button>
+          <span>{showAddForm ? "Tutup Form" : "Daftarkan Mobil WEC"}</span>
+        </ActionButton>
 
-        <button
+        <ActionButton
+          variant="secondary"
+          size="md"
           onClick={loadCars}
-          className="py-2.5 px-3 rounded-xl text-xs font-orbitron font-bold bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 text-zinc-300 transition-all flex items-center justify-center cursor-pointer"
-          title="Reload Cars"
+          aria-label="Muat ulang daftar mobil"
+          title="Muat ulang"
+          className="px-3"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-        </button>
+        </ActionButton>
       </div>
 
-      {/* Add / Edit Car Form */}
       {showAddForm && (
-        <form
+        <EnduranceCarForm
+          editingCarNumber={editingCarNumber}
+          carNumber={carNumber}
+          gridPos={gridPos}
+          carClass={carClass}
+          teamSelection={teamSelection}
+          customTeamName={customTeamName}
+          color={color}
+          driverNames={driverNames}
+          driverPhotos={driverPhotos}
+          teams={teams}
+          carsCount={cars.length}
+          onCarNumberChange={setCarNumber}
+          onGridPosChange={setGridPos}
+          onCarClassChange={setCarClass}
+          onSelectTeam={handleSelectTeam}
+          onCustomTeamChange={(val) => {
+            setCustomTeamName(val);
+            setTeamName(val);
+          }}
+          onColorChange={setColor}
+          onDriverNameChange={(idx, val) => updateSlot(setDriverNames, idx, val)}
+          onDriverPhotoChange={(idx, val) => updateSlot(setDriverPhotos, idx, val)}
+          onOpenTeamsPanel={() => setActivePanel("teams")}
+          onCancel={handleResetForm}
           onSubmit={handleAddCar}
-          className="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-700/80 flex flex-col gap-2.5 animate-in fade-in duration-200 shadow-xl"
-        >
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="text-[10px] font-mono text-zinc-400">CAR #</label>
-              <input
-                type="number"
-                required
-                disabled={editingCarNumber !== null}
-                value={carNumber}
-                onChange={(e) => setCarNumber(e.target.value ? Number(e.target.value) : "")}
-                placeholder="e.g. 6"
-                className="w-full mt-0.5 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500 font-mono disabled:opacity-60"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-mono text-zinc-400">GRID</label>
-              <input
-                type="number"
-                min="1"
-                value={gridPos}
-                onChange={(e) => setGridPos(e.target.value ? Number(e.target.value) : "")}
-                placeholder={String(cars.length + 1)}
-                className="w-full mt-0.5 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500 font-mono"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] font-mono text-zinc-400">CLASS</label>
-              <select
-                value={carClass}
-                onChange={(e) => setCarClass(e.target.value)}
-                className="w-full mt-0.5 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
-              >
-                <option value="HYPERCAR">HYPERCAR</option>
-                <option value="GT PRO">GT PRO</option>
-                <option value="LMGT3">LMGT3</option>
-                <option value="LMP2">LMP2</option>
-                <option value="GT4">GT4</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-[10px] font-mono text-zinc-400">TEAM</label>
-            {teams.length === 0 && (
-              <div className="p-2 mb-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex flex-col gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setActivePanel("teams")}
-                  className="self-start px-2 py-0.5 rounded bg-amber-500 text-black text-[9px] font-orbitron font-bold hover:bg-amber-400 transition-colors"
-                >
-                  BUKA MANAJEMEN TIM
-                </button>
-              </div>
-            )}
-
-            <select
-              value={teamSelection}
-              onChange={(e) => handleSelectTeam(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500 cursor-pointer"
-            >
-              {teams.map((t) => (
-                <option key={t.id} value={t.name}>
-                  {t.name}
-                </option>
-              ))}
-              <option value="Custom">Custom</option>
-            </select>
-
-            {teamSelection !== "Custom" && (() => {
-              const selectedTeamObj = teams.find((t) => t.name === teamSelection);
-              if (!selectedTeamObj) return null;
-              const safeLogo = sanitizeImageUrl(selectedTeamObj.logo_url);
-              return (
-                <div className="flex items-center gap-2 mt-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-950/80 border border-zinc-800">
-                  {safeLogo ? (
-                    <img
-                      src={safeLogo}
-                      alt={selectedTeamObj.name}
-                      className="w-5 h-5 object-contain rounded"
-                    />
-                  ) : (
-                    <div
-                      className="w-3.5 h-3.5 rounded-full border border-white/20 shrink-0"
-                      style={{ backgroundColor: selectedTeamObj.color }}
-                    />
-                  )}
-                  <span className="text-xs font-medium text-zinc-200">{selectedTeamObj.name}</span>
-                  <span className="text-[10px] font-mono text-zinc-500 ml-auto">{selectedTeamObj.color}</span>
-                </div>
-              );
-            })()}
-
-            {teamSelection === "Custom" && (
-              <input
-                type="text"
-                required
-                value={customTeamName}
-                onChange={(e) => handleCustomTeamChange(e.target.value)}
-                placeholder="e.g. Porsche Penske Motorsport"
-                className="w-full mt-1.5 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500"
-              />
-            )}
-          </div>
-
-          <div>
-            <label className="text-[10px] font-mono text-zinc-400">OUTLINE COLOR</label>
-            <div className="flex items-center gap-2 mt-0.5">
-              <input
-                type="color"
-                value={color}
-                onChange={(e) => setColor(e.target.value)}
-                className="w-8 h-8 rounded border border-zinc-700 bg-transparent cursor-pointer"
-              />
-              <span className="font-mono text-xs text-zinc-300">{color}</span>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2.5 pt-1.5 border-t border-zinc-800">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-orbitron text-zinc-400 tracking-wider">
-                DRIVERS
-              </span>
-            </div>
-
-            {[0, 1, 2].map((idx) => (
-              <div key={idx} className="p-2 rounded-lg bg-zinc-950/70 border border-zinc-800 flex flex-col gap-1.5">
-                <div className="flex items-center justify-between">
-                  <span className={`text-[9px] font-mono font-bold uppercase ${idx === 0 ? "text-amber-400" : "text-zinc-400"}`}>
-                    D{idx + 1}
-                  </span>
-                  {driverPhotos[idx] && (
-                    <button
-                      type="button"
-                      onClick={() => updateSlot(setDriverPhotos, idx, "")}
-                      className="text-[9px] text-zinc-500 hover:text-white cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                  )}
-                </div>
-                <div className="flex gap-2 items-center">
-                  <div className="w-9 h-11 rounded border border-zinc-700 bg-zinc-900 shrink-0 overflow-hidden flex items-center justify-center">
-                    <img
-                      src={sanitizeImageUrl(driverPhotos[idx]) || DRIVER_PLACEHOLDER_URL}
-                      alt=""
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        if (e.currentTarget.src !== DRIVER_PLACEHOLDER_URL) {
-                          e.currentTarget.src = DRIVER_PLACEHOLDER_URL;
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="flex-1 flex flex-col gap-1">
-                    <input
-                      type="text"
-                      required={idx === 0}
-                      value={driverNames[idx]}
-                      onChange={(e) => updateSlot(setDriverNames, idx, e.target.value)}
-                      placeholder={`Driver ${idx + 1}`}
-                      className="w-full px-2 py-1 rounded bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500"
-                    />
-                    <div className="relative">
-                      <Link className="w-2.5 h-2.5 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={driverPhotos[idx]}
-                        onChange={(e) => updateSlot(setDriverPhotos, idx, e.target.value)}
-                        placeholder={`https://example.com/driver-${idx + 1}.png`}
-                        className="w-full pl-6 pr-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] font-mono text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex gap-2 mt-1">
-            <button
-              type="button"
-              onClick={handleResetForm}
-              className="flex-1 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-sans text-xs transition-colors cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-orbitron font-bold text-xs tracking-wider transition-all cursor-pointer shadow-md"
-            >
-              {editingCarNumber !== null ? "SIMPAN" : "SAVE"}
-            </button>
-          </div>
-        </form>
+        />
       )}
 
       {/* Cars List */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between px-1">
-          <span className="font-mono text-[11px] text-zinc-400 tracking-wider">
-            CARS ({cars.length})
-          </span>
+        <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <span className="font-mono tabular-nums">Daftar Mobil ({cars.length})</span>
           {cars.length > 0 && (
             <button
+              type="button"
               onClick={handleClearCars}
-              className="text-[10px] font-mono text-red-400 hover:text-red-300 transition-colors flex items-center gap-1 cursor-pointer"
+              className="text-red-400 hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
-              <span>CLEAR ALL</span>
+              <span>Hapus Semua</span>
             </button>
           )}
         </div>
 
         {cars.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-10 px-4 rounded-xl border border-dashed border-zinc-800 text-zinc-500 text-xs font-mono">
-            <Car className="w-8 h-8 opacity-40 mb-2" />
-            <span>NO ENDURANCE CARS REGISTERED</span>
-          </div>
+          <EmptyState
+            compact
+            icon={<Car className="w-5 h-5" />}
+            title="Belum ada mobil WEC terdaftar"
+            description="Tambahkan mobil ketahanan lengkap dengan kelas dan susunan hingga 3 pembalap."
+          />
         ) : (
           cars.map((car) => {
             const roster = car.drivers || [car.driver_1, car.driver_2, car.driver_3].filter(Boolean);
             const liveCar = enduranceState?.cars?.find((c: any) => c.car_number === car.car_number);
             const activeDriver = liveCar?.active_driver || car.driver_1;
             const matchedTeam = teams.find((t) => t.name.toLowerCase() === car.team_name.toLowerCase());
+            const teamLogoSrc = sanitizeImageUrl(matchedTeam?.logo_url);
 
             return (
               <div
                 key={car.car_number}
-                className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 hover:border-zinc-700 transition-all flex flex-col gap-2"
+                className="p-3 rounded-xl bg-[#11161F] border border-[#1E2736] flex flex-col gap-2.5"
               >
-                {/* Header: #Number, Team, Class, Actions */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div
-                      className="w-7 h-7 rounded-lg flex items-center justify-center font-f1-bold text-xs text-white shadow-sm shrink-0"
-                      style={{ backgroundColor: car.color || "#E10600" }}
+                      className="w-7 h-7 rounded-md flex items-center justify-center font-f1-bold text-xs text-white shrink-0 tabular-nums"
+                      style={{ backgroundColor: car.color || "#F59E0B" }}
                     >
                       #{car.car_number}
                     </div>
-                    {sanitizeImageUrl(matchedTeam?.logo_url) && (
-                      <img
-                        src={sanitizeImageUrl(matchedTeam?.logo_url)}
-                        alt=""
-                        className="w-7 h-7 object-contain rounded bg-zinc-950/80 p-0.5 border border-zinc-800 shrink-0"
-                      />
+                    {teamLogoSrc && (
+                      <div className="w-7 h-7 rounded-md bg-[#0E131B] border border-[#273244] p-0.5 shrink-0">
+                        <SafeImage
+                          src={teamLogoSrc}
+                          fallbackSrc={CDN_ICONS.DEFAULT_LOGO}
+                          alt={car.team_name}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
                     )}
-                    <div className="flex flex-col">
-                      <span className="font-orbitron font-bold text-xs text-white leading-tight">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs text-[#F3F6FA] truncate">
                         {car.team_name}
-                      </span>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="px-1.5 py-0.2 rounded text-[8px] font-f1-bold tracking-wider bg-zinc-800 text-zinc-300 border border-zinc-700 uppercase">
-                          {car.car_class}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <span className="text-[8px] font-mono text-zinc-400">GRID:</span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-400 tabular-nums">
+                        <span>{car.car_class}</span>
+                        <span>·</span>
+                        <label className="inline-flex items-center gap-1">
+                          <span>GRID</span>
                           <input
                             type="number"
                             min="1"
@@ -611,100 +445,108 @@ export const EndurancePanel: React.FC = () => {
                               const val = parseInt(e.target.value, 10);
                               if (val && val !== car.grid_position) {
                                 try {
-                                  await api.updateEnduranceCar({ car_number: car.car_number, grid_position: val });
-                                  addToast(`Car #${car.car_number} grid updated to P${val}`, "success");
+                                  await api.updateEnduranceCar({
+                                    car_number: car.car_number,
+                                    grid_position: val,
+                                  });
+                                  addToast(`Grid mobil #${car.car_number} diperbarui ke P${val}.`, "success");
                                   loadCars();
                                 } catch {
-                                  addToast("Failed to update grid position", "error");
+                                  addToast("Gagal memperbarui posisi grid.", "error");
                                 }
                               }
                             }}
-                            className="w-10 px-1 py-0.2 rounded bg-zinc-950 border border-zinc-700 text-[9px] font-mono text-amber-400 text-center focus:outline-none focus:border-amber-500"
-                            title="Edit Grid Position"
+                            className="w-10 px-1 py-0.5 rounded bg-[#161D29] border border-[#273244] text-[10px] text-amber-400 text-center focus:outline-none focus:border-amber-500"
+                            title="Ubah posisi grid"
                           />
-                        </div>
-                        {liveCar?.in_pit && (
-                          <span className="px-1.5 py-0.2 rounded text-[8px] font-f1-bold tracking-wider bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                            PIT
-                          </span>
-                        )}
+                        </label>
+                        {liveCar?.in_pit && <span className="text-amber-400 font-bold">PIT</span>}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
+                      type="button"
                       onClick={() => handleOpenEdit(car)}
-                      className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all cursor-pointer"
-                      title="Edit Car & Photos"
+                      aria-label={`Ubah mobil #${car.car_number}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161D29] transition-colors cursor-pointer"
+                      title="Ubah mobil"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleDeleteCar(car.car_number, car.team_name)}
-                      className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-all cursor-pointer"
-                      title="Delete Car"
+                      aria-label={`Hapus mobil #${car.car_number}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                      title="Hapus mobil"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                {/* Roster & Active Driver */}
-                <div className="flex flex-col gap-1 pt-1.5 border-t border-zinc-800/60">
-                  <span className="text-[9px] font-mono text-zinc-500 uppercase tracking-wider">
-                    Roster
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {roster.map((driverName: string, dIdx: number) => {
-                      const isActive = activeDriver?.toLowerCase().trim() === driverName.toLowerCase().trim();
-                      const photos = car.driver_photos || [car.driver_1_photo, car.driver_2_photo, car.driver_3_photo];
-                      const photoUrl = sanitizeImageUrl(photos?.[dIdx]) || DRIVER_PLACEHOLDER_URL;
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#1E2736]">
+                  {roster.map((driverName: string, dIdx: number) => {
+                    const isActive =
+                      activeDriver?.toLowerCase().trim() === driverName.toLowerCase().trim();
+                    const photos = car.driver_photos || [
+                      car.driver_1_photo,
+                      car.driver_2_photo,
+                      car.driver_3_photo,
+                    ];
+                    const photoUrl = sanitizeImageUrl(photos?.[dIdx]) || DRIVER_PLACEHOLDER_URL;
 
-                      return (
-                        <div
-                          key={driverName}
-                          className={`px-2 py-1 rounded text-[10px] font-mono flex items-center gap-1.5 transition-all ${
-                            isActive
-                              ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold"
-                              : "bg-zinc-950 text-zinc-400 border border-zinc-800"
-                          }`}
-                        >
-                          <div className="w-4 h-5 rounded overflow-hidden bg-zinc-900 border border-white/20 shrink-0">
-                            <img
-                              src={photoUrl}
-                              alt=""
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                if (e.currentTarget.src !== DRIVER_PLACEHOLDER_URL) {
-                                  e.currentTarget.src = DRIVER_PLACEHOLDER_URL;
-                                }
-                              }}
-                            />
-                          </div>
-                          <span>{driverName}</span>
-                          {isActive && <span className="text-[8px] tracking-widest text-emerald-400 uppercase font-black">• ACTIVE</span>}
-                          {!isActive && (
-                            <button
-                              onClick={() => handleManualSwap(car.car_number, driverName)}
-                              className="text-[9px] text-zinc-500 hover:text-amber-400 ml-0.5 cursor-pointer"
-                              title="Manual Swap to this driver"
-                            >
-                              <ArrowRightLeft className="w-2.5 h-2.5 inline" />
-                            </button>
-                          )}
+                    return (
+                      <div
+                        key={driverName}
+                        className={`px-2 py-1 rounded-md text-[11px] flex items-center gap-1.5 border ${
+                          isActive
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40 font-semibold"
+                            : "bg-[#161D29] text-slate-300 border-[#273244]"
+                        }`}
+                      >
+                        <div className="w-4 h-5 rounded overflow-hidden bg-[#0E131B] shrink-0">
+                          <SafeImage
+                            src={photoUrl}
+                            fallbackSrc={DRIVER_PLACEHOLDER_URL}
+                            alt={driverName}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
-                      );
-                    })}
-                  </div>
+                        <span>{driverName}</span>
+                        {!isActive && (
+                          <button
+                            type="button"
+                            onClick={() => handleManualSwap(car.car_number, driverName)}
+                            aria-label={`Ganti pembalap aktif ke ${driverName}`}
+                            className="text-slate-400 hover:text-amber-400 cursor-pointer"
+                            title="Ganti ke pembalap ini"
+                          >
+                            <ArrowRightLeft className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
-                {/* Live Stats if running */}
                 {liveCar && (
-                  <div className="flex items-center justify-between pt-1 border-t border-zinc-800/40 text-[10px] font-mono text-zinc-400">
-                    <span>LAPS: <strong className="text-white">{liveCar.total_laps}</strong></span>
-                    <span>POS: <strong className="text-amber-400">P{liveCar.class_position}</strong> (Ovl P{liveCar.overall_position})</span>
-                    <span>BEST: <strong className="text-zinc-200">{liveCar.best_lap ? formatLapTime(liveCar.best_lap) : "--"}</strong></span>
+                  <div className="flex items-center justify-between pt-2 border-t border-[#1E2736] text-[11px] font-mono text-slate-400 tabular-nums">
+                    <span>
+                      LAP <strong className="text-white">{liveCar.total_laps}</strong>
+                    </span>
+                    <span>
+                      POS <strong className="text-amber-400">P{liveCar.class_position}</strong> (Ovl P
+                      {liveCar.overall_position})
+                    </span>
+                    <span>
+                      Terbaik{" "}
+                      <strong className="text-slate-200">
+                        {liveCar.best_lap ? formatLapTime(liveCar.best_lap) : "--"}
+                      </strong>
+                    </span>
                   </div>
                 )}
               </div>

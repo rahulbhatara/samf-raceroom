@@ -27,7 +27,7 @@ export const ObsEventLowerThird: React.FC<ObsEventLowerThirdProps> = React.memo(
     >
       {/* ─── 1. Left: Car Number Box (Slide 2: 70px width) ────────── */}
       <div
-        className="w-[74px] shrink-0 flex items-center justify-center font-black text-3xl text-white border-r border-white"
+        className="w-[74px] shrink-0 flex items-center justify-center font-black tabular-nums text-3xl text-white border-r border-white"
         style={{ backgroundColor: teamColor }}
       >
         {data.number}
@@ -56,6 +56,7 @@ export const ObsEventLowerThird: React.FC<ObsEventLowerThirdProps> = React.memo(
             <img
               src={data.teamLogoUrl}
               alt=""
+              referrerPolicy="no-referrer"
               className="h-5 max-w-[50px] object-contain shrink-0 filter drop-shadow-xs"
               onError={(e) => {
                 (e.currentTarget as HTMLElement).style.display = "none";
@@ -78,7 +79,7 @@ export const ObsEventLowerThird: React.FC<ObsEventLowerThirdProps> = React.memo(
         </span>
         {data.subtext && (
           <span
-            className="text-xs font-bold font-mono tracking-wider uppercase mt-0.5"
+            className="text-xs font-bold font-mono tabular-nums tracking-wider uppercase mt-0.5"
             style={{ color: accentColor }}
           >
             {data.subtext}

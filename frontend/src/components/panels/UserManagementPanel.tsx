@@ -1,8 +1,9 @@
 import React from "react";
-import { UserPlus, Trash2 } from "lucide-react";
+import { UserPlus, Trash2, Users } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 import { requestConfirmation } from "../../utils/dialog";
+import { ActionButton, EmptyState } from "../ui/Primitives";
 
 export const UserManagementPanel: React.FC = () => {
   const users = useRaceStore((s) => s.users);
@@ -14,18 +15,19 @@ export const UserManagementPanel: React.FC = () => {
 
   const handleDeleteUser = (userId: number, username: string) => {
     requestConfirmation({
-      title: `DELETE USER "${username}"?`,
-      message: `Delete user "${username}"?`,
-      confirmText: "DELETE USER",
+      title: `Hapus Akun "${username}"?`,
+      message: `Apakah Anda yakin ingin menghapus akun "${username}"?`,
+      confirmText: "Hapus",
+      cancelText: "Batal",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.deleteUser(userId);
           const fresh = useRaceStore.getState().users.filter((u) => u.id !== userId);
           setUsers(fresh);
-          addToast(`User ${username} deleted`, "info");
+          addToast(`Akun ${username} berhasil dihapus.`, "info");
         } catch {
-          addToast("Failed to delete user", "error");
+          addToast("Gagal menghapus akun.", "error");
         }
       },
     });
@@ -34,91 +36,89 @@ export const UserManagementPanel: React.FC = () => {
   const hasOnline = onlineUsers.length > 0 || onlineAdmins.length > 0;
 
   return (
-    <div data-testid="panel-users" className="flex flex-col h-full gap-5">
-      {/* Add User Action */}
-      <button
+    <div data-testid="panel-users" className="flex flex-col h-full gap-4 select-none">
+      <ActionButton
         data-testid="btn-show-add-user"
+        variant="primary"
+        size="md"
+        fullWidth
         onClick={() => setActiveModal("addUser")}
-        className="w-full py-3 px-4 rounded-xl text-xs font-bold font-orbitron tracking-wider bg-amber-500 text-black hover:bg-amber-400 active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-[0_0_15px_rgba(245,158,11,0.3)] cursor-pointer"
       >
         <UserPlus className="w-4 h-4" />
-        <span>OPERATOR</span>
-      </button>
+        <span>Tambah Operator</span>
+      </ActionButton>
 
-      {/* Online Users Section */}
+      {/* Online Section */}
       <div>
-        <div className="text-[11px] font-orbitron font-semibold text-zinc-400 tracking-wider mb-2">
-          ONLINE
-        </div>
+        <div className="text-[11px] font-medium text-slate-400 mb-2">Sedang Terhubung</div>
         <div
           data-testid="online-users-list"
-          className="flex flex-wrap gap-2 p-3 bg-zinc-900/60 rounded-xl border border-zinc-800/80 min-h-11"
+          className="flex flex-wrap gap-1.5 p-3 bg-[#11161F] rounded-xl border border-[#1E2736] min-h-11"
         >
           {!hasOnline ? (
-            <span className="text-zinc-500 text-xs italic">Empty</span>
+            <span className="text-slate-500 text-xs">Tidak ada sesi aktif.</span>
           ) : (
             <>
               {onlineAdmins.map((admin) => (
-                <div
+                <span
                   key={admin}
                   data-testid={`online-admin-${admin}`}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                  className="px-2 py-0.5 rounded-md text-xs font-mono bg-amber-500/15 text-amber-300 border border-amber-500/35"
                 >
-                  <span className="font-semibold">{admin}</span>
-                </div>
+                  {admin}
+                </span>
               ))}
               {onlineUsers.map((num) => (
-                <div
+                <span
                   key={num}
                   data-testid={`online-driver-${num}`}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                  className="px-2 py-0.5 rounded-md text-xs font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 tabular-nums"
                 >
-                  <span className="font-semibold">#{num}</span>
-                </div>
+                  #{num}
+                </span>
               ))}
             </>
           )}
         </div>
       </div>
 
-      {/* Registered Users List */}
+      {/* Registered Users */}
       <div className="flex-1 flex flex-col min-h-0">
-        <div className="flex items-center justify-between text-[11px] font-orbitron font-semibold text-zinc-400 tracking-wider mb-2">
-          <div className="flex items-center gap-2">
-            <span>USERS</span>
-            <span className="font-mono text-zinc-500">({users.length})</span>
-          </div>
+        <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2">
+          <span className="font-medium">Akun Terdaftar</span>
+          <span className="font-mono tabular-nums">{users.length}</span>
         </div>
 
-        <div
-          data-testid="all-users-list"
-          className="flex-1 overflow-y-auto flex flex-col gap-2 pr-1"
-        >
+        <div data-testid="all-users-list" className="flex-1 overflow-y-auto flex flex-col gap-2 pr-1">
           {users.length === 0 ? (
-            <div className="text-center py-8 text-zinc-500 text-xs">Empty</div>
+            <EmptyState
+              compact
+              icon={<Users className="w-5 h-5" />}
+              title="Belum ada akun terdaftar"
+            />
           ) : (
             users.map((user) => (
               <div
                 key={user.id}
                 data-testid={`user-row-${user.id}`}
-                className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 flex items-center justify-between gap-3 hover:border-zinc-700 transition-colors"
+                className="px-3 py-2.5 rounded-xl bg-[#11161F] border border-[#1E2736] flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-zinc-200 truncate">
-                      {user.username}
-                    </span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-medium bg-amber-500/20 text-amber-400 border border-amber-500/40">
-                      {user.role}
-                    </span>
+                  <div className="font-semibold text-xs text-[#F3F6FA] truncate">
+                    {user.username}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    {user.role === "admin" ? "Administrator" : "Pembalap"}
                   </div>
                 </div>
 
                 <button
+                  type="button"
                   data-testid={`delete-user-${user.id}`}
+                  aria-label={`Hapus akun ${user.username}`}
                   onClick={() => handleDeleteUser(user.id, user.username)}
-                  className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                  title="Delete User"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                  title="Hapus akun"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

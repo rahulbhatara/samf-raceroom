@@ -100,6 +100,26 @@ export const App: React.FC = () => {
   const resolvedRoute = useMemo(() => resolveRoute(currentRoute), [currentRoute]);
   const isPublicRoute = resolvedRoute === "obs" || resolvedRoute === "stats";
 
+  // Sync .is-cef-overlay transparency class cleanly when entering/leaving /obs
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (resolvedRoute === "obs") {
+      root.classList.add("is-cef-overlay");
+      root.style.background = "transparent";
+      root.style.backgroundColor = "transparent";
+      root.style.pointerEvents = "none";
+      root.style.userSelect = "none";
+    } else {
+      root.classList.remove("is-cef-overlay");
+      root.style.removeProperty("background");
+      root.style.removeProperty("background-color");
+      root.style.removeProperty("pointer-events");
+      root.style.removeProperty("user-select");
+      root.style.removeProperty("-webkit-user-select");
+    }
+  }, [resolvedRoute]);
+
   // Sync browser Back/Forward navigation with store route
   useEffect(() => {
     const handlePopState = () => {
@@ -178,10 +198,12 @@ export const App: React.FC = () => {
     return (
       <div
         data-testid="auth-loader"
-        className="min-h-screen bg-[#090a0f] text-zinc-100 flex flex-col items-center justify-center font-orbitron"
+        className="min-h-screen bg-[#0A0D12] text-[#F3F6FA] flex flex-col items-center justify-center gap-4"
       >
-        <div className="w-12 h-12 border-2 border-amber-500/20 border-t-amber-500 rounded-full animate-spin mb-4 shadow-[0_0_20px_rgba(245,158,11,0.25)]" />
-        <div className="text-xs tracking-widest text-zinc-400">INITIALIZING RACE CONTROL...</div>
+        <div className="w-10 h-10 border-2 border-[#1E2736] border-t-amber-500 rounded-full animate-spin" />
+        <div className="text-xs font-orbitron tracking-wider text-slate-400">
+          Memuat Kendali Balap...
+        </div>
       </div>
     );
   }

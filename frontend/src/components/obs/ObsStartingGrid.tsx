@@ -193,6 +193,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
                   data-testid="obs-grid-title-image"
                   src={sessionTitleImage}
                   alt={sessionTitle}
+                  referrerPolicy="no-referrer"
                   className="h-9 object-contain max-w-[280px]"
                   onError={(e) => {
                     (e.currentTarget as HTMLElement).style.display = "none";
@@ -215,7 +216,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
               <span className="text-sm font-mono text-zinc-400 uppercase tracking-widest">
                 GRID FORMATION
               </span>
-              <span className="px-3.5 py-1 rounded text-sm font-black bg-white text-black font-mono shadow-sm">
+              <span className="px-3.5 py-1 rounded text-sm font-black bg-white text-black font-mono tabular-nums shadow-sm">
                 ROW {currentSlide.rowNumber}
               </span>
             </div>
@@ -274,11 +275,11 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
                   }}
                 >
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-2xl font-black font-mono tracking-tight text-white">
+                    <span className="text-2xl font-black font-mono tabular-nums tracking-tight text-white">
                       P{car.position}
                     </span>
                     <span
-                      className="px-2.5 py-1 rounded text-sm font-black text-white font-mono shadow-xs"
+                      className="px-2.5 py-1 rounded text-sm font-black text-white font-mono tabular-nums shadow-xs"
                       style={{ backgroundColor: teamColor }}
                     >
                       #{car.number}
@@ -296,6 +297,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
                       <img
                         src={teamLogo}
                         alt=""
+                        referrerPolicy="no-referrer"
                         className="h-6 max-w-[56px] object-contain filter drop-shadow-xs shrink-0"
                         onError={(e) => {
                           (e.currentTarget as HTMLElement).style.display = "none";
@@ -352,6 +354,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
                             <img
                               src={photo}
                               alt={driver.name}
+                              referrerPolicy="no-referrer"
                               className="w-full h-full object-contain filter drop-shadow-md"
                               onError={(e) => {
                                 if (e.currentTarget.src !== DRIVER_PLACEHOLDER_URL) {
@@ -419,6 +422,7 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
                       <img
                         src={car.drivers[0].photoUrl || DRIVER_PLACEHOLDER_URL}
                         alt={car.drivers[0].name}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-contain filter drop-shadow-md"
                         onError={(e) => {
                           if (e.currentTarget.src !== DRIVER_PLACEHOLDER_URL) {
@@ -515,14 +519,21 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
 
           {/* 1:1 Aspect Ratio Logo Frame */}
           <div className="relative w-64 h-64 flex items-center justify-center p-5 bg-white/5 border border-white/20 rounded-xl mb-5">
-            <img
-              src={currentSlide.sponsor.logoUrl}
-              alt={currentSlide.sponsor.name}
-              className="max-w-full max-h-full object-contain filter drop-shadow-md"
-              onError={(e) => {
-                (e.currentTarget as HTMLElement).style.display = "none";
-              }}
-            />
+            {currentSlide.sponsor.logoUrl ? (
+              <img
+                src={currentSlide.sponsor.logoUrl}
+                alt={currentSlide.sponsor.name}
+                referrerPolicy="no-referrer"
+                className="max-w-full max-h-full object-contain filter drop-shadow-md"
+                onError={(e) => {
+                  (e.currentTarget as HTMLElement).style.display = "none";
+                }}
+              />
+            ) : (
+              <span className="text-lg font-mono font-bold text-zinc-400 uppercase tracking-widest text-center">
+                {currentSlide.sponsor.name}
+              </span>
+            )}
           </div>
 
           <span className="text-2xl font-black uppercase tracking-wider text-center text-white">
@@ -554,14 +565,28 @@ export const ObsStartingGrid: React.FC<ObsStartingGridProps> = React.memo(({
               : "obs-slide-in-right 0.6s cubic-bezier(0.16, 1, 0.3, 1) both",
           }}
         >
-          <img
-            src={currentSlide.sponsor.logoUrl}
-            alt={currentSlide.sponsor.name}
-            className="w-full h-full object-contain filter drop-shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
-            onError={(e) => {
-              (e.currentTarget as HTMLElement).style.display = "none";
-            }}
-          />
+          {currentSlide.sponsor.logoUrl ? (
+            <img
+              src={currentSlide.sponsor.logoUrl}
+              alt={currentSlide.sponsor.name}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-contain filter drop-shadow-[0_20px_50px_rgba(0,0,0,0.9)]"
+              onError={(e) => {
+                (e.currentTarget as HTMLElement).style.display = "none";
+              }}
+            />
+          ) : (
+            <div className="px-10 py-6 rounded-xl bg-black/90 border border-white/30 text-center">
+              <div className="text-3xl font-black uppercase tracking-widest text-white">
+                {currentSlide.sponsor.name}
+              </div>
+              {currentSlide.sponsor.subtitle && (
+                <div className="text-sm font-mono text-zinc-400 mt-1">
+                  {currentSlide.sponsor.subtitle}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Accessible text for screen readers & metadata */}
           <div className="sr-only">

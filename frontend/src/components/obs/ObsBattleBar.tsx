@@ -36,7 +36,7 @@ export const ObsBattleBar: React.FC<ObsBattleBarProps> = React.memo(({
     >
       {/* ─── 1. Left: Leader Car Number (58px width) ───────────────── */}
       <div
-        className="w-[58px] shrink-0 flex items-center justify-center font-black text-3xl text-white border-r border-white"
+        className="w-[58px] shrink-0 flex items-center justify-center font-black tabular-nums text-3xl text-white border-r border-white"
         style={{ backgroundColor: leaderColor }}
       >
         {leader.number}
@@ -57,6 +57,7 @@ export const ObsBattleBar: React.FC<ObsBattleBarProps> = React.memo(({
             <img
               src={leader.teamLogoUrl}
               alt=""
+              referrerPolicy="no-referrer"
               className="h-5 max-w-[52px] object-contain shrink-0 filter drop-shadow-xs"
               onError={(e) => {
                 (e.currentTarget as HTMLElement).style.display = "none";
@@ -80,7 +81,7 @@ export const ObsBattleBar: React.FC<ObsBattleBarProps> = React.memo(({
           </span>
         )}
         <span
-          className="font-mono text-2xl font-black tracking-tight leading-none"
+          className="font-mono tabular-nums text-2xl font-black tracking-tight leading-none"
           style={{ color: "#70AD47" }}
         >
           {formattedGap}
@@ -108,6 +109,7 @@ export const ObsBattleBar: React.FC<ObsBattleBarProps> = React.memo(({
             <img
               src={chaser.teamLogoUrl}
               alt=""
+              referrerPolicy="no-referrer"
               className="h-5 max-w-[52px] object-contain shrink-0 filter drop-shadow-xs"
               onError={(e) => {
                 (e.currentTarget as HTMLElement).style.display = "none";
@@ -119,7 +121,7 @@ export const ObsBattleBar: React.FC<ObsBattleBarProps> = React.memo(({
 
       {/* ─── 5. Right: Chaser Car Number (58px width) ──────────────── */}
       <div
-        className="w-[58px] shrink-0 flex items-center justify-center font-black text-3xl text-white border-l border-white"
+        className="w-[58px] shrink-0 flex items-center justify-center font-black tabular-nums text-3xl text-white border-l border-white"
         style={{
           backgroundColor: chaserColor ? toHexAlpha(chaserColor, "44") : "transparent",
         }}

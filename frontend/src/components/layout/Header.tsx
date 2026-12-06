@@ -1,18 +1,15 @@
 import React from "react";
-import { Radio } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
+import { requestLogout } from "../../utils/dialog";
+import { AppTopBar } from "./AppTopBar";
+import { ActionButton } from "../ui/Primitives";
 
-const CONNECTION_BADGE_STYLES = {
-  connected: "bg-emerald-500/15 text-emerald-400 border-emerald-500/40",
-  reconnecting: "bg-amber-500/15 text-amber-400 border-amber-500/40",
-  disconnected: "bg-red-500/15 text-red-400 border-red-500/40",
-} as const;
-
-const RACE_STATE_BADGE_STYLES = {
-  Racing: "bg-emerald-500/15 text-emerald-400 border-emerald-500/40",
-  Finished: "bg-red-500/15 text-red-400 border-red-500/40",
-  PreRace: "bg-amber-500/15 text-amber-400 border-amber-500/40",
-} as const;
+const RACE_STATE_MAP = {
+  Racing: { label: "Balapan", tone: "green" as const },
+  Finished: { label: "Selesai", tone: "red" as const },
+  PreRace: { label: "Pra-Balap", tone: "amber" as const },
+};
 
 export const Header: React.FC = () => {
   const connectionStatus = useRaceStore((s) => s.connectionStatus);
@@ -22,66 +19,58 @@ export const Header: React.FC = () => {
   const leaderLap = useRaceStore((s) => s.leaderLap);
   const totalLaps = useRaceStore((s) => s.totalLaps);
   const inPitDrivers = useRaceStore((s) => s.inPitDrivers);
+  const currentUser = useRaceStore((s) => s.currentUser);
 
   const totalOnline = onlineUsers.length + onlineAdmins.length;
   const pitDrivers = inPitDrivers.map((num) => `#${num}`);
+  const stateInfo = RACE_STATE_MAP[raceState] || RACE_STATE_MAP.PreRace;
 
   return (
-    <header
-      data-testid="header"
-      className="bg-zinc-950/85 backdrop-blur-md border-b border-zinc-800/80 px-6 py-3 flex items-center justify-center sticky top-0 z-30 select-none ml-16"
-    >
-      <div className="flex items-center gap-2">
-        <div
-          data-testid="connection-badge"
-          className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-f1 border ${CONNECTION_BADGE_STYLES[connectionStatus]}`}
-        >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              connectionStatus === "connected"
-                ? "bg-emerald-400"
-                : connectionStatus === "reconnecting"
-                  ? "bg-amber-400 animate-pulse"
-                  : "bg-red-400"
-            }`}
-          />
-          <Radio className="w-3 h-3" />
-          <span className="capitalize font-medium">{connectionStatus}</span>
-        </div>
-
-        <div
-          data-testid="online-badge"
-          className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-f1 border bg-zinc-900/80 border-zinc-800 text-zinc-300"
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-          <span className="font-f1-bold text-zinc-100">{totalOnline}</span>
-          <span className="text-zinc-500">Online</span>
-        </div>
-
-        <div
-          data-testid="race-state-badge"
-          className={`flex items-center h-7 px-2.5 rounded-md text-xs font-f1-bold tracking-wider uppercase border ${RACE_STATE_BADGE_STYLES[raceState]}`}
-        >
-          {raceState === "PreRace" ? "PRE-RACE" : raceState}
-        </div>
-
-        <div
-          data-testid="lap-badge"
-          className="flex items-center h-7 px-2.5 rounded-md text-xs font-f1-bold bg-zinc-900/80 border border-zinc-800 text-zinc-200"
-        >
-          LAP {leaderLap}/{totalLaps}
-        </div>
-
-        <div
-          data-testid="pit-badge"
-          className="flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-f1 border bg-zinc-900/80 border-zinc-800 text-zinc-300"
-        >
-          <span className="text-zinc-500">Pit:</span>
-          <span className="font-f1-bold text-zinc-200">
-            {pitDrivers.length > 0 ? pitDrivers.join(", ") : "None"}
+    <AppTopBar
+      activeView="dashboard"
+      testId="header"
+      className="ml-16"
+      showAdminNav
+      connectionStatus={connectionStatus}
+      raceStateLabel={stateInfo.label}
+      raceStateTone={stateInfo.tone}
+      leaderLap={leaderLap}
+      totalLaps={totalLaps}
+      extraMeta={
+        <>
+          <span className="text-slate-700" aria-hidden="true">/</span>
+          <span data-testid="online-badge" className="text-slate-400">
+            <strong className="text-slate-100 font-mono">{totalOnline}</strong> Aktif
           </span>
+          <span className="text-slate-700" aria-hidden="true">/</span>
+          <span data-testid="pit-badge" className="text-slate-400">
+            PIT:{" "}
+            <strong className={pitDrivers.length > 0 ? "text-amber-400 font-mono" : "text-slate-300 font-normal"}>
+              {pitDrivers.length > 0 ? pitDrivers.join(", ") : "Kosong"}
+            </strong>
+          </span>
+        </>
+      }
+      rightSlot={
+        <div className="flex items-center gap-2">
+          {currentUser?.username && (
+            <span className="hidden sm:inline text-xs text-slate-400 truncate max-w-[120px]">
+              {currentUser.username}
+            </span>
+          )}
+          <ActionButton
+            variant="ghost"
+            size="sm"
+            onClick={requestLogout}
+            aria-label="Keluar"
+            title="Keluar"
+            className="text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Keluar</span>
+          </ActionButton>
         </div>
-      </div>
-    </header>
+      }
+    />
   );
 };

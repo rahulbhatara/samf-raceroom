@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { AlertTriangle, Flag, X } from "lucide-react";
+import { AlertTriangle, Flag } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
+import { ActionButton, ModalShell } from "../ui/Primitives";
 
 export const ConfirmModal: React.FC = () => {
   const activeModal = useRaceStore((s) => s.activeModal);
@@ -33,19 +34,19 @@ export const ConfirmModal: React.FC = () => {
         closeConfirm();
       } else if (isEndRace) {
         await api.endRace();
-        addToast("CHECKERED FLAG - Race Ended", "success");
+        addToast("Bendera kotak-kotak aktif — balapan diakhiri", "success");
         setActiveModal(null);
       } else if (isResetRace) {
         await api.resetRace();
         setSelectedDriverNumber(null);
-        addToast("Race reset complete", "info");
+        addToast("Sesi balap berhasil direset", "info");
         setActiveModal(null);
       }
     } catch {
       if (confirmConfig) {
-        addToast("Action failed", "error");
+        addToast("Aksi gagal dijalankan", "error");
       } else {
-        addToast(`Failed to ${isEndRace ? "end" : "reset"} race`, "error");
+        addToast(isEndRace ? "Gagal mengakhiri balapan" : "Gagal mereset sesi balap", "error");
       }
     } finally {
       setIsSubmitting(false);
@@ -55,81 +56,66 @@ export const ConfirmModal: React.FC = () => {
   const title = confirmConfig
     ? confirmConfig.title
     : isEndRace
-    ? "END RACE?"
-    : "RESET RACE?";
+    ? "Akhiri Balapan?"
+    : "Reset Sesi Balap?";
 
   const message = confirmConfig
     ? confirmConfig.message
     : isEndRace
-    ? "This will display the Checkered Flag and finalize penalties. Are you sure you want to end the race?"
-    : "This will clear all active drivers, penalties, and flags. All live data will be reset. Start fresh?";
+    ? "Aksi ini akan mengaktifkan bendera kotak-kotak dan memfinalisasi catatan penalti. Lanjutkan mengakhiri balapan?"
+    : "Aksi ini akan menghapus daftar pembalap aktif, penalti, dan status bendera saat ini. Lanjutkan mulai ulang?";
 
   const actionText = confirmConfig
-    ? confirmConfig.confirmText || "CONFIRM"
+    ? confirmConfig.confirmText || "Konfirmasi"
     : isEndRace
-    ? "YES, END RACE"
-    : "YES, RESET ALL";
+    ? "Ya, Akhiri Balapan"
+    : "Ya, Reset Semua";
 
-  const isDanger = confirmConfig
-    ? confirmConfig.variant !== "warning"
-    : isEndRace;
+  const isDanger = confirmConfig ? confirmConfig.variant !== "warning" : isEndRace;
 
   return (
-    <div
-      data-testid="confirm-modal"
-      className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150"
+    <ModalShell
+      testId="confirm-modal"
+      title={title}
+      maxWidthClass="max-w-sm"
+      icon={
+        isEndRace ? (
+          <Flag className="w-4 h-4 text-red-400" />
+        ) : (
+          <AlertTriangle
+            className={`w-4 h-4 ${isDanger ? "text-red-400" : "text-amber-400"}`}
+          />
+        )
+      }
+      onClose={handleClose}
     >
-      <div className="w-full max-w-sm bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl p-6 relative">
-        <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80 mb-4">
-          <div className="flex items-center gap-2">
-            {isEndRace ? (
-              <Flag className="w-5 h-5 text-red-500" />
-            ) : (
-              <AlertTriangle className={`w-5 h-5 ${isDanger ? "text-red-500" : "text-amber-500"}`} />
-            )}
-            <h2 className="font-orbitron font-bold text-sm text-zinc-100 tracking-wider">
-              {title}
-            </h2>
-          </div>
+      <p className="text-xs text-slate-300 leading-relaxed mb-5">{message}</p>
 
-          <button
-            onClick={handleClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#1E2736]">
+        <ActionButton
+          variant="secondary"
+          size="md"
+          data-testid="btn-confirm-cancel"
+          onClick={handleClose}
+        >
+          {confirmConfig?.cancelText || "Batal"}
+        </ActionButton>
 
-        <p className="text-xs text-zinc-300 mb-6 leading-relaxed">
-          {message}
-        </p>
-
-        <div className="flex items-center justify-end gap-2.5">
-          <button
-            type="button"
-            data-testid="btn-confirm-cancel"
-            onClick={handleClose}
-            className="px-4 py-2 text-xs font-medium rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-zinc-200 transition-colors"
-          >
-            {confirmConfig?.cancelText ? confirmConfig.cancelText : "Cancel"}
-          </button>
-
-          <button
-            type="button"
-            disabled={isSubmitting}
-            data-testid="btn-confirm-action"
-            onClick={handleConfirm}
-            className={`px-4 py-2 text-xs font-bold font-orbitron rounded-xl transition-all shadow-md disabled:opacity-50 ${
-              isDanger
-                ? "bg-red-600 hover:bg-red-500 text-white shadow-red-600/30"
-                : "bg-amber-500 hover:bg-amber-400 text-black shadow-amber-500/30"
-            }`}
-          >
-            {actionText}
-          </button>
-        </div>
+        <ActionButton
+          variant={isDanger ? "danger" : "primary"}
+          size="md"
+          disabled={isSubmitting}
+          data-testid="btn-confirm-action"
+          onClick={handleConfirm}
+          className={
+            isDanger
+              ? "bg-red-600 text-white border-red-500 hover:bg-red-500 hover:text-white font-bold"
+              : ""
+          }
+        >
+          {isSubmitting ? "Memproses..." : actionText}
+        </ActionButton>
       </div>
-    </div>
+    </ModalShell>
   );
 };
-

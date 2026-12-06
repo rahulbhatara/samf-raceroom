@@ -14,9 +14,10 @@ export function requestConfirmation(config: ConfirmModalConfig): void {
  */
 export function requestLogout(): void {
   requestConfirmation({
-    title: "LOGOUT?",
-    message: "Are you sure you want to logout?",
-    confirmText: "LOGOUT",
+    title: "Keluar dari Sesi?",
+    message: "Apakah Anda yakin ingin keluar dari panel kendali balap?",
+    confirmText: "Keluar",
+    cancelText: "Batal",
     variant: "warning",
     onConfirm: async () => {
       try {

@@ -184,7 +184,7 @@ export const ObsRaceControlBanner: React.FC<ObsRaceControlBannerProps> = React.m
           {bannerData.countdownSeconds !== undefined && (
             <span
               data-testid="banner-countdown"
-              className="px-2 py-0.5 text-xs font-mono font-black rounded bg-amber-400 text-black tracking-wider animate-pulse shadow-sm shrink-0"
+              className="px-2 py-0.5 text-xs font-mono font-black tabular-nums rounded bg-amber-400 text-black tracking-wider animate-pulse shadow-sm shrink-0"
             >
               00:{String(Math.ceil(bannerData.countdownSeconds)).padStart(2, "0")}s
             </span>

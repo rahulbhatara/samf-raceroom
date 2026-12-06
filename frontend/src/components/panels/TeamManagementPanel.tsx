@@ -5,20 +5,21 @@ import { useRaceStore } from "../../stores/raceStore";
 import { CDN_ICONS, getTeamLogo } from "../../config/cdn";
 import { requestConfirmation } from "../../utils/dialog";
 import { sanitizeImageUrl } from "../../utils/telemetry";
+import { ActionButton, EmptyState, INPUT_CLASS, LABEL_CLASS, SafeImage } from "../ui/Primitives";
 
 const PRESET_COLORS = [
-  "#E10600", // F1 Red / Ferrari
-  "#00D2BE", // Mercedes Teal
-  "#3B82F6", // Electric Blue
-  "#FF8000", // McLaren Papaya
-  "#F59E0B", // Amber
-  "#10B981", // Emerald Green
-  "#EC4899", // Vibrant Pink
-  "#8B5CF6", // Purple
-  "#00E5FF", // Neon Cyan
-  "#FFFFFF", // White
-  "#1E41FF", // Red Bull Blue
-  "#000000", // Black
+  "#E10600",
+  "#00D2BE",
+  "#3B82F6",
+  "#FF8000",
+  "#F59E0B",
+  "#10B981",
+  "#EC4899",
+  "#8B5CF6",
+  "#00E5FF",
+  "#FFFFFF",
+  "#1E41FF",
+  "#000000",
 ];
 
 export const TeamManagementPanel: React.FC = () => {
@@ -30,7 +31,6 @@ export const TeamManagementPanel: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingTeam, setEditingTeam] = useState<TeamItem | null>(null);
 
-  // Form states
   const [name, setName] = useState("");
   const [color, setColor] = useState("#E10600");
   const [logoUrl, setLogoUrl] = useState("");
@@ -42,7 +42,7 @@ export const TeamManagementPanel: React.FC = () => {
       const data = await api.getTeams();
       setTeams(data);
     } catch {
-      addToast("Gagal memuat daftar tim", "error");
+      addToast("Gagal memuat daftar tim.", "error");
     } finally {
       setLoading(false);
     }
@@ -79,14 +79,14 @@ export const TeamManagementPanel: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      addToast("Nama tim wajib diisi", "warning");
+      addToast("Nama tim wajib diisi.", "warning");
       return;
     }
 
     const trimmedLogo = logoUrl.trim();
     const safeLogo = trimmedLogo ? sanitizeImageUrl(trimmedLogo) : "";
     if (trimmedLogo && !safeLogo) {
-      addToast("URL logo harus diawali http(s):// atau path relatif /", "warning");
+      addToast("URL logo harus diawali http(s):// atau path relatif /.", "warning");
       return;
     }
 
@@ -100,16 +100,16 @@ export const TeamManagementPanel: React.FC = () => {
       if (editingTeam) {
         formData.append("team_id", String(editingTeam.id));
         await api.updateTeam(formData);
-        addToast(`Tim '${name}' berhasil diperbarui`, "success");
+        addToast(`Tim '${name}' berhasil diperbarui.`, "success");
       } else {
         await api.addTeam(formData);
-        addToast(`Tim '${name}' berhasil ditambahkan`, "success");
+        addToast(`Tim '${name}' berhasil ditambahkan.`, "success");
       }
 
       handleCloseForm();
       await loadTeams();
     } catch (err: any) {
-      addToast(err.message || "Gagal menyimpan tim", "error");
+      addToast(err.message || "Gagal menyimpan tim.", "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -117,17 +117,18 @@ export const TeamManagementPanel: React.FC = () => {
 
   const handleDelete = (t: TeamItem) => {
     requestConfirmation({
-      title: `HAPUS TIM '${t.name}'?`,
-      message: `Hapus tim '${t.name}'? File logo akan dihapus dari server.`,
-      confirmText: "HAPUS TIM",
+      title: `Hapus Tim '${t.name}'?`,
+      message: `Hapus tim '${t.name}' dari daftar?`,
+      confirmText: "Hapus Tim",
+      cancelText: "Batal",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.deleteTeam(t.id);
-          addToast(`Tim '${t.name}' berhasil dihapus`, "success");
+          addToast(`Tim '${t.name}' berhasil dihapus.`, "success");
           await loadTeams();
         } catch (err: any) {
-          addToast(err.message || "Gagal menghapus tim", "error");
+          addToast(err.message || "Gagal menghapus tim.", "error");
         }
       },
     });
@@ -135,79 +136,77 @@ export const TeamManagementPanel: React.FC = () => {
 
   return (
     <div data-testid="panel-teams" className="flex flex-col h-full gap-4 select-none overflow-y-auto pr-1">
-      {/* Top Banner */}
-      <div className="p-3 rounded-xl bg-gradient-to-r from-zinc-900/80 via-zinc-900/60 to-zinc-950/80 border border-zinc-800 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-2.5">
-          <Shield className="w-5 h-5 text-amber-400" />
-          <div className="font-orbitron font-bold text-xs tracking-wider text-white">
-              TEAM & LIVERY
-            </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={loadTeams}
-            disabled={loading}
-            title="Muat ulang"
-            className="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-zinc-700 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+      {/* Action Header */}
+      <div className="flex items-center gap-2">
+        {!showForm ? (
+          <ActionButton
+            data-testid="btn-add-team"
+            variant="primary"
+            size="md"
+            fullWidth
+            onClick={handleOpenAdd}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          </button>
-          {!showForm && (
-            <button
-              data-testid="btn-add-team"
-              onClick={handleOpenAdd}
-              className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-[10px] font-orbitron font-bold bg-amber-500 hover:bg-amber-400 text-black transition-all cursor-pointer shadow-sm"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>TIM</span>
-            </button>
-          )}
-        </div>
+            <Plus className="w-4 h-4" />
+            <span>Tambah Tim</span>
+          </ActionButton>
+        ) : (
+          <ActionButton variant="secondary" size="md" fullWidth onClick={handleCloseForm}>
+            <X className="w-4 h-4" />
+            <span>Tutup Form</span>
+          </ActionButton>
+        )}
+
+        <ActionButton
+          variant="secondary"
+          size="md"
+          onClick={loadTeams}
+          disabled={loading}
+          aria-label="Muat ulang tim"
+          title="Muat ulang"
+          className="px-3"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+        </ActionButton>
       </div>
 
-      {/* Add / Edit Form Modal-like inline drawer */}
+      {/* Add / Edit Inline Form */}
       {showForm && (
         <form
           onSubmit={handleSubmit}
-          className="p-4 rounded-xl bg-zinc-900/90 border border-amber-500/40 flex flex-col gap-3 shadow-lg animate-in fade-in duration-150"
+          className="p-3.5 rounded-xl bg-[#11161F] border border-[#273244] flex flex-col gap-3 animate-fade-in"
         >
-          {/* Team Name */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-orbitron text-zinc-400">TIM</label>
+          <div>
+            <label className={LABEL_CLASS}>Nama Tim</label>
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Contoh: Ferrari AF Corse"
-              className="bg-zinc-950 border border-zinc-800 focus:border-amber-400 rounded-lg px-3 py-1.5 text-xs text-zinc-100 outline-none"
+              className={INPUT_CLASS}
             />
           </div>
 
-          {/* Livery Color Picker */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[10px] font-orbitron text-zinc-400">OUTLINE COLOR</label>
-            <div className="flex items-center gap-2">
+          <div>
+            <label className={LABEL_CLASS}>Warna Livery</label>
+            <div className="flex items-center gap-2 mb-2">
               <input
                 type="color"
                 value={color}
                 onChange={(e) => setColor(e.target.value)}
-                className="w-8 h-8 rounded border border-zinc-700 bg-transparent cursor-pointer shrink-0"
+                className="w-8 h-8 rounded border border-[#273244] bg-transparent cursor-pointer shrink-0"
               />
-              <span className="font-mono text-xs text-zinc-300 font-bold px-2 py-1 rounded bg-zinc-950 border border-zinc-800">
-                {color.toUpperCase()}
-              </span>
+              <span className="font-mono text-xs text-slate-300">{color.toUpperCase()}</span>
             </div>
-            {/* Color palette */}
-            <div className="flex flex-wrap gap-1.5 mt-1">
+            <div className="flex flex-wrap gap-1.5">
               {PRESET_COLORS.map((c) => (
                 <button
                   type="button"
                   key={c}
+                  aria-label={`Pilih warna ${c}`}
                   onClick={() => setColor(c)}
                   style={{ backgroundColor: c }}
-                  className={`w-5 h-5 rounded-full border transition-transform ${
+                  className={`w-5 h-5 rounded-md border transition-transform cursor-pointer ${
                     color.toUpperCase() === c.toUpperCase()
                       ? "scale-110 border-white ring-2 ring-amber-400"
                       : "border-black/50 hover:scale-105"
@@ -217,96 +216,57 @@ export const TeamManagementPanel: React.FC = () => {
             </div>
           </div>
 
-          {/* Logo URL Input & Live Preview */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-[10px] font-orbitron text-zinc-400">
-                LOGO (URL OPSIONAL)
-              </label>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[11px] font-medium text-slate-400">URL Logo (Opsional)</label>
               {logoUrl && (
                 <button
                   type="button"
                   onClick={() => setLogoUrl("")}
-                  className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-mono transition-colors cursor-pointer"
-                  title="Kosongkan URL logo tim"
+                  className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
                 >
                   Kosongkan
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Link className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={logoUrl}
-                  onChange={(e) => setLogoUrl(e.target.value)}
-                  placeholder="https://example.com/team-logo.png (opsional)"
-                  className="w-full bg-zinc-950 border border-zinc-700 focus:border-amber-400 rounded-lg pl-8 pr-3 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 outline-none transition-colors font-mono"
-                />
-              </div>
-              {logoUrl && (
-                <button
-                  type="button"
-                  onClick={() => setLogoUrl("")}
-                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white cursor-pointer"
-                  title="Hapus URL"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="relative">
+              <Link className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://example.com/logo.png"
+                className={`${INPUT_CLASS} pl-8 font-mono`}
+              />
             </div>
 
-            {/* Live Preview Box */}
-            <div className="border border-zinc-800 rounded-xl p-2.5 flex items-center gap-3 bg-zinc-950/60">
-              <div className="w-12 h-12 rounded-lg border border-zinc-800 bg-zinc-900/80 p-1 flex items-center justify-center shrink-0 overflow-hidden">
-                <img
+            <div className="mt-2 border border-[#1E2736] rounded-lg p-2 flex items-center gap-2.5 bg-[#0E131B]">
+              <div className="w-10 h-10 rounded-md border border-[#273244] bg-[#161D29] p-1 flex items-center justify-center shrink-0">
+                <SafeImage
                   src={sanitizeImageUrl(logoUrl) || CDN_ICONS.DEFAULT_LOGO}
-                  alt="Preview"
-                  className="w-10 h-10 object-contain drop-shadow"
-                  onError={(e) => {
-                    const img = e.currentTarget;
-                    if (img.src !== CDN_ICONS.DEFAULT_LOGO) {
-                      img.src = CDN_ICONS.DEFAULT_LOGO;
-                    }
-                  }}
+                  fallbackSrc={CDN_ICONS.DEFAULT_LOGO}
+                  alt="Pratinjau logo"
+                  className="w-full h-full object-contain"
                 />
               </div>
-              <div className="flex flex-col text-left overflow-hidden">
-                <span className="text-[11px] font-bold text-zinc-200 truncate">
-                  Preview
-                </span>
-                <span className="text-[9px] text-zinc-400 truncate font-mono">
-                  {logoUrl || "Kosong (pakai logo default)"}
-                </span>
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-200">Pratinjau Logo</div>
+                <div className="text-[10px] text-slate-500 truncate font-mono">
+                  {logoUrl || "Menggunakan logo default SAMC"}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Form Actions */}
-          <div className="flex gap-2 pt-2 border-t border-zinc-800">
-            <button
-              type="button"
-              onClick={handleCloseForm}
-              className="flex-1 py-1.5 rounded-lg text-xs font-sans bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors cursor-pointer"
-            >
+          <div className="flex gap-2 pt-2 border-t border-[#1E2736]">
+            <ActionButton variant="secondary" size="md" fullWidth onClick={handleCloseForm}>
               Batal
-            </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="flex-1 py-1.5 rounded-lg text-xs font-orbitron font-bold bg-amber-500 hover:bg-amber-400 text-black transition-colors flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <span>Menyimpan...</span>
-              ) : (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>SIMPAN</span>
-                </>
-              )}
-            </button>
+            </ActionButton>
+            <ActionButton type="submit" variant="primary" size="md" fullWidth disabled={isSubmitting}>
+              <Check className="w-3.5 h-3.5" />
+              <span>{isSubmitting ? "Menyimpan..." : "Simpan"}</span>
+            </ActionButton>
           </div>
         </form>
       )}
@@ -314,70 +274,61 @@ export const TeamManagementPanel: React.FC = () => {
       {/* Teams List */}
       <div className="flex flex-col gap-2 flex-1">
         {teams.length === 0 ? (
-          <div className="h-48 flex flex-col items-center justify-center text-center p-6 rounded-xl border border-zinc-800 bg-zinc-900/30 text-zinc-500 text-xs">
-            <Shield className="w-8 h-8 text-zinc-700 mb-2" />
-            <span className="font-orbitron font-bold text-zinc-400">BELUM ADA TIM TERDAFTAR</span>
-          </div>
+          <EmptyState
+            compact
+            icon={<Shield className="w-5 h-5" />}
+            title="Belum ada tim terdaftar"
+            description="Buat profil tim dan warna livery untuk mempercepat pendaftaran pembalap."
+          />
         ) : (
           teams.map((t) => (
             <div
               key={t.id}
               data-testid={`team-card-${t.id}`}
-              className="p-3 rounded-xl border border-zinc-800 bg-zinc-900/50 hover:bg-zinc-900/80 transition-all flex items-center justify-between gap-3 group shadow-sm"
+              className="p-3 rounded-xl border border-[#1E2736] bg-[#11161F] hover:border-[#2C384D] transition-colors flex items-center justify-between gap-3"
             >
-              {/* Left: Logo & Details */}
-              <div className="flex items-center gap-3 overflow-hidden">
-                <div
-                  style={{ borderColor: `${t.color}40`, backgroundColor: `${t.color}15` }}
-                  className="w-10 h-10 rounded-lg border p-1 shrink-0 flex items-center justify-center overflow-hidden"
-                >
-                  <img
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-lg border border-[#273244] bg-[#0E131B] p-1 shrink-0 flex items-center justify-center">
+                  <SafeImage
                     src={getTeamLogo(t.name, t.logo_url)}
+                    fallbackSrc={CDN_ICONS.DEFAULT_LOGO}
                     alt={t.name}
-                    className="w-8 h-8 object-contain"
-                    onError={(e) => {
-                      const img = e.target as HTMLImageElement;
-                      if (!img.dataset.retried) {
-                        img.dataset.retried = "true";
-                        img.src = CDN_ICONS.DEFAULT_LOGO;
-                      } else {
-                        img.style.display = "none";
-                      }
-                    }}
+                    className="w-full h-full object-contain"
                   />
                 </div>
-                <div className="flex flex-col truncate">
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-f1-bold font-bold text-xs text-zinc-100 truncate">
-                      {t.name}
-                    </span>
+                    <span className="font-semibold text-xs text-[#F3F6FA] truncate">{t.name}</span>
                     <span
                       style={{ backgroundColor: t.color }}
-                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/50"
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/20"
                       title={t.color}
                     />
                   </div>
-                  <div className="flex items-center gap-2 text-[10px] text-zinc-400 font-mono mt-0.5">
-                    <span>{t.drivers_count ?? 0} drivers</span>
-                    <span>•</span>
-                    <span>{t.cars_count ?? 0} cars WEC</span>
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono mt-0.5 tabular-nums">
+                    <span>{t.drivers_count ?? 0} pembalap</span>
+                    <span>·</span>
+                    <span>{t.cars_count ?? 0} mobil WEC</span>
                   </div>
                 </div>
               </div>
 
-              {/* Right: Actions */}
               <div className="flex items-center gap-1 shrink-0">
                 <button
+                  type="button"
                   onClick={() => handleOpenEdit(t)}
-                  title="Edit Tim"
-                  className="p-1.5 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                  aria-label={`Ubah tim ${t.name}`}
+                  title="Ubah tim"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161D29] transition-colors cursor-pointer"
                 >
                   <Edit2 className="w-3.5 h-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDelete(t)}
-                  title="Hapus Tim"
-                  className="p-1.5 rounded-md text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                  aria-label={`Hapus tim ${t.name}`}
+                  title="Hapus tim"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
