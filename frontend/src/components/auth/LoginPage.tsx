@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { User, Lock, Eye, EyeOff, LogIn, AlertCircle } from "lucide-react";
+import { User, Lock, Eye, EyeOff, LogIn, AlertCircle, ExternalLink } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api, type ApiError } from "../../services/api";
 import { CDN_ICONS } from "../../config/cdn";
@@ -22,7 +22,7 @@ export const LoginPage: React.FC = () => {
     const trimmedUser = username.trim();
     const trimmedPass = password.trim();
     if (!trimmedUser || !trimmedPass) {
-      setErrorMessage("Masukkan nama pengguna dan kata sandi.");
+      setErrorMessage("Enter username and password.");
       return;
     }
 
@@ -36,8 +36,8 @@ export const LoginPage: React.FC = () => {
         (res.includes("Invalid username or password") || res.includes("Too many failed attempts"))
       ) {
         const msg = res.includes("Too many failed attempts")
-          ? "Terlalu banyak percobaan gagal. Tunggu 1 menit."
-          : "Nama pengguna atau kata sandi salah.";
+          ? "Too many failed attempts. Wait 1 minute."
+          : "Invalid username or password.";
         setErrorMessage(msg);
         addToast(msg, "error");
         return;
@@ -46,7 +46,7 @@ export const LoginPage: React.FC = () => {
       // Require server-verified session profile — never fall back to client-assumed admin access
       const profile = await api.getMe();
       if (!profile || !profile.username || !profile.role) {
-        const msg = "Sesi gagal diverifikasi. Silakan masuk kembali.";
+        const msg = "Session verification failed.";
         setErrorMessage(msg);
         addToast(msg, "error");
         return;
@@ -64,7 +64,7 @@ export const LoginPage: React.FC = () => {
         (window.location.pathname === "/director" ||
           window.location.pathname.startsWith("/director/"));
 
-      addToast(`Selamat datang kembali, ${profile.username}.`, "success");
+      addToast(`Signed in as ${profile.username}`, "success");
       setCurrentUser(profile);
       setCurrentRoute(wantsDirector ? "director" : "dashboard");
       setIsAuthenticated(true);
@@ -75,10 +75,10 @@ export const LoginPage: React.FC = () => {
       const apiErr = err as ApiError;
       const msg =
         apiErr?.status === 429
-          ? "Terlalu banyak percobaan gagal. Tunggu 1 menit."
+          ? "Too many failed attempts. Wait 1 minute."
           : apiErr?.status === 401
-            ? "Nama pengguna atau kata sandi salah."
-            : apiErr?.message || "Gagal terhubung ke layanan autentikasi.";
+            ? "Invalid username or password."
+            : apiErr?.message || "Authentication service unavailable.";
       setErrorMessage(msg);
       addToast(msg, "error");
     } finally {
@@ -89,25 +89,26 @@ export const LoginPage: React.FC = () => {
   return (
     <div
       data-testid="login-page"
-      className="min-h-screen bg-[#0A0D12] text-[#F3F6FA] flex flex-col items-center justify-center p-6 select-none"
+      className="min-h-screen bg-[#090B0E] text-[#F1F5F9] flex flex-col items-center justify-center p-4 select-none"
     >
-      <main className="w-full max-w-md bg-[#11161F] border border-[#1E2736] rounded-2xl p-8">
-        {/* Brand Identity */}
-        <div className="flex flex-col items-center text-center mb-7">
-          <div className="w-14 h-14 rounded-xl bg-[#161D29] border border-[#273244] flex items-center justify-center p-2.5 mb-4">
+      <main className="w-full max-w-sm bg-[#11151C] border border-[#1E2430] rounded-lg p-6">
+        {/* Brand */}
+        <div className="flex items-center gap-3 pb-5 mb-5 border-b border-[#1E2430]">
+          <div className="w-10 h-10 rounded-md bg-[#171C26] border border-[#2A3242] flex items-center justify-center p-1.5 shrink-0">
             <SafeImage
               src={CDN_ICONS.DEFAULT_LOGO}
-              alt="Logo SAMC"
+              alt="SAMC"
               className="w-full h-full object-contain"
             />
           </div>
-
-          <h1 className="font-orbitron font-bold text-lg tracking-wide text-[#F3F6FA]">
-            SAMC RaceRoom
-          </h1>
-          <p className="text-xs text-slate-400 mt-1.5">
-            Masuk sebagai Direktur Balap atau Steward
-          </p>
+          <div className="min-w-0">
+            <h1 className="font-orbitron font-bold text-sm tracking-wide text-[#F1F5F9] truncate">
+              SAMC RaceRoom
+            </h1>
+            <p className="text-[11px] font-mono text-[#64748B] uppercase tracking-wider mt-0.5">
+              Race Control
+            </p>
+          </div>
         </div>
 
         {/* Error Alert */}
@@ -115,60 +116,65 @@ export const LoginPage: React.FC = () => {
           <div
             data-testid="login-error-alert"
             role="alert"
-            className="mb-5 px-3.5 py-2.5 rounded-lg bg-red-500/10 border border-red-500/35 text-red-300 text-xs flex items-center gap-2"
+            className="mb-4 px-3 py-2 rounded-md bg-red-500/10 border border-red-500/35 text-red-400 text-xs flex items-center gap-2"
           >
-            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+            <AlertCircle strokeWidth={1.75} className="w-3.5 h-3.5 text-red-400 shrink-0" />
             <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Login Form */}
-        <form onSubmit={handleLogin} className="flex flex-col gap-4">
+        {/* Form */}
+        <form onSubmit={handleLogin} className="flex flex-col gap-3.5">
           <div>
             <label htmlFor="login-username" className={LABEL_CLASS}>
-              Nama Pengguna
+              Username
             </label>
             <div className="relative">
-              <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <User strokeWidth={1.75} className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="login-username"
                 type="text"
                 data-testid="input-login-username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Masukkan nama pengguna"
+                placeholder="Username"
                 autoComplete="username"
                 required
                 autoFocus
-                className={`${INPUT_CLASS} pl-9 py-2.5`}
+                className={`${INPUT_CLASS} h-9 pl-8`}
               />
             </div>
           </div>
 
           <div>
             <label htmlFor="login-password" className={LABEL_CLASS}>
-              Kata Sandi
+              Password
             </label>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Lock strokeWidth={1.75} className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="login-password"
                 type={showPassword ? "text" : "password"}
                 data-testid="input-login-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Masukkan kata sandi"
+                placeholder="Password"
                 autoComplete="current-password"
                 required
-                className={`${INPUT_CLASS} pl-9 pr-10 py-2.5`}
+                className={`${INPUT_CLASS} h-9 pl-8 pr-9`}
               />
               <button
                 type="button"
-                aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-200 transition-colors cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#F1F5F9] transition-colors cursor-pointer"
               >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                {showPassword ? (
+                  <EyeOff strokeWidth={1.75} className="w-3.5 h-3.5" />
+                ) : (
+                  <Eye strokeWidth={1.75} className="w-3.5 h-3.5" />
+                )}
               </button>
             </div>
           </div>
@@ -180,21 +186,22 @@ export const LoginPage: React.FC = () => {
             fullWidth
             disabled={isLoading}
             data-testid="btn-login-submit"
-            className="mt-2 font-orbitron tracking-wide"
+            className="mt-1 font-orbitron tracking-wide"
           >
-            <LogIn className="w-4 h-4" />
-            <span>{isLoading ? "Memverifikasi..." : "Masuk"}</span>
+            <LogIn strokeWidth={1.75} className="w-3.5 h-3.5" />
+            <span>{isLoading ? "Signing In..." : "Sign In"}</span>
           </ActionButton>
         </form>
 
-        {/* Quiet Footer Links */}
-        <div className="mt-6 pt-4 border-t border-[#1E2736] flex items-center justify-between text-[11px] text-slate-500">
-          <span>SAMC Race Control</span>
+        {/* Footer */}
+        <div className="mt-5 pt-3.5 border-t border-[#1E2430] flex items-center justify-between text-[11px] text-[#64748B]">
+          <span className="font-mono">SAMC</span>
           <a
-            href="/statistik"
-            className="text-slate-400 hover:text-amber-400 transition-colors"
+            href="/stats"
+            className="inline-flex items-center gap-1 text-[#94A3B8] hover:text-amber-400 transition-colors"
           >
-            Lihat Telemetri Publik
+            <span>Live Telemetry</span>
+            <ExternalLink strokeWidth={1.75} className="w-3 h-3" />
           </a>
         </div>
       </main>

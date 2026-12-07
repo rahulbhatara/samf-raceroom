@@ -34,7 +34,7 @@ export const AddUserModal: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password.trim()) {
-      addToast("Username dan kata sandi wajib diisi", "warning");
+      addToast("Username and password required", "warning");
       return;
     }
 
@@ -51,15 +51,15 @@ export const AddUserModal: React.FC = () => {
       });
 
       if (res.success) {
-        addToast(`Akun "${username.trim()}" berhasil dibuat`, "success");
+        addToast(`Account "${username.trim()}" created`, "success");
         const updatedUsers = await api.getUsers();
         setUsers(updatedUsers);
         handleClose();
       } else {
-        addToast(res.status || "Gagal membuat akun pengguna", "error");
+        addToast(res.status || "Failed to create user", "error");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Aksi gagal dijalankan";
+      const msg = err instanceof Error ? err.message : "Action failed";
       addToast(msg, "error");
     } finally {
       setIsLoading(false);
@@ -69,11 +69,11 @@ export const AddUserModal: React.FC = () => {
   return (
     <ModalShell
       testId="add-user-modal"
-      title="Tambah Operator Dashboard"
-      icon={<Shield className="w-4 h-4" />}
+      title="Add Operator"
+      icon={<Shield className="w-4 h-4" strokeWidth={1.75} />}
       onClose={handleClose}
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
         <div>
           <label htmlFor="add-user-username" className={LABEL_CLASS}>
             Username
@@ -92,7 +92,7 @@ export const AddUserModal: React.FC = () => {
 
         <div>
           <label htmlFor="add-user-password" className={LABEL_CLASS}>
-            Kata Sandi
+            Password
           </label>
           <input
             id="add-user-password"
@@ -108,7 +108,7 @@ export const AddUserModal: React.FC = () => {
 
         <div>
           <label htmlFor="add-user-role" className={LABEL_CLASS}>
-            Peran / Hak Akses
+            Role
           </label>
           <select
             id="add-user-role"
@@ -117,14 +117,14 @@ export const AddUserModal: React.FC = () => {
             onChange={(e) => setRole(e.target.value)}
             className={SELECT_CLASS}
           >
-            <option value="admin">Administrator / Race Director (Kendali Penuh)</option>
-            <option value="driver">Pembalap (Akses HUD & Telemetri)</option>
+            <option value="admin">Admin (Full Control)</option>
+            <option value="driver">Driver (HUD &amp; Telemetry)</option>
           </select>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#1E2736]">
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#1E2430]">
           <ActionButton variant="secondary" size="md" onClick={handleClose}>
-            Batal
+            Cancel
           </ActionButton>
 
           <ActionButton
@@ -134,8 +134,8 @@ export const AddUserModal: React.FC = () => {
             disabled={isLoading}
             data-testid="btn-submit-add-user"
           >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>{isLoading ? "Menyimpan..." : "Buat Akun"}</span>
+            <UserCheck className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>{isLoading ? "Saving..." : "Create"}</span>
           </ActionButton>
         </div>
       </form>

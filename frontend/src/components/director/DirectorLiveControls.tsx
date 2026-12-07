@@ -26,24 +26,23 @@ export const DirectorLiveControls: React.FC<DirectorLiveControlsProps> = ({
   onResumeAuto,
   onSetFocus,
 }) => (
-  <div className="flex flex-col gap-4">
+  <div className="flex flex-col gap-3.5 flex-1">
     {/* Master Broadcast Graphics (Clean Feed) */}
     <PanelCard
       testId="panel-master-graphics"
-      title="Grafis Siaran Utama"
-      subtitle="Sembunyikan seluruh overlay OBS untuk rekaman Clean Feed"
-      icon={<Eye className="w-4 h-4" />}
+      title="Overlay Master"
+      icon={<Eye className="w-4 h-4" strokeWidth={1.75} />}
       headerRight={
         <span
           data-testid="graphics-status-badge"
-          className={`text-xs font-mono font-semibold ${
+          className={`text-[11px] font-mono font-semibold ${
             graphicsActive ? "text-emerald-400" : "text-red-400"
           }`}
         >
-          {graphicsActive ? "GRAFIS AKTIF" : "CLEAN FEED"}
+          {graphicsActive ? "LIVE" : "CLEAN FEED"}
         </span>
       }
-      bodyClassName="gap-3"
+      bodyClassName="gap-2.5"
     >
       <ActionButton
         data-testid="btn-toggle-graphics"
@@ -53,32 +52,35 @@ export const DirectorLiveControls: React.FC<DirectorLiveControlsProps> = ({
         onClick={onToggleGraphics}
         className="font-orbitron tracking-wide"
       >
-        {graphicsActive ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-        <span>{graphicsActive ? "Aktifkan Clean Feed (Sembunyikan)" : "Tampilkan Grafis Overlay"}</span>
+        {graphicsActive ? (
+          <EyeOff className="w-4 h-4" strokeWidth={1.75} />
+        ) : (
+          <Eye className="w-4 h-4" strokeWidth={1.75} />
+        )}
+        <span>{graphicsActive ? "Clean Feed" : "Show Overlay"}</span>
       </ActionButton>
     </PanelCard>
 
     {/* Autonomous Director & Telemetry Focus Override */}
     <PanelCard
       testId="panel-focus-override"
-      title="Sutradara Otomatis & Fokus Kokpit"
-      subtitle="Biarkan sistem memilih kamera otomatis atau kunci ke satu mobil"
-      icon={<Tv className="w-4 h-4" />}
+      title="Auto Director"
+      icon={<Tv className="w-4 h-4" strokeWidth={1.75} />}
       headerRight={
         <div data-testid="broadcast-status-badge">
           {broadcastFocus ? (
-            <span className="text-xs font-mono font-semibold text-amber-400 tabular-nums">
-              MANUAL #{broadcastFocus}
+            <span className="text-[11px] font-mono font-semibold text-amber-400 tabular-nums">
+              LOCK #{broadcastFocus}
             </span>
           ) : (
-            <span className="text-xs font-mono font-semibold text-emerald-400">
-              OTOMATIS
+            <span className="text-[11px] font-mono font-semibold text-emerald-400">
+              AUTO
             </span>
           )}
         </div>
       }
       className="flex-1"
-      bodyClassName="gap-4"
+      bodyClassName="gap-3.5"
     >
       <ActionButton
         data-testid="btn-resume-auto"
@@ -88,27 +90,26 @@ export const DirectorLiveControls: React.FC<DirectorLiveControlsProps> = ({
         onClick={onResumeAuto}
         className="font-orbitron tracking-wide"
       >
-        <Play className="w-4 h-4 fill-current" />
-        <span>Lanjutkan Mode Otomatis</span>
+        <Play className="w-4 h-4 fill-current" strokeWidth={1.75} />
+        <span>Resume Auto</span>
       </ActionButton>
 
       <div className="flex flex-col gap-2 flex-1">
         <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span>Kunci Fokus Telemetri Mobil</span>
-          <span className="font-mono tabular-nums">{drivers.length} mobil</span>
+          <span>Focus Car</span>
+          <span className="font-mono tabular-nums">{drivers.length}</span>
         </div>
 
         {drivers.length === 0 ? (
           <div className="flex-1 flex items-center">
             <EmptyState
               compact
-              icon={<Car className="w-5 h-5" />}
-              title="Belum ada mobil di lintasan"
-              description="Daftar pilihan fokus telemetri akan muncul otomatis setelah pembalap masuk ke sesi balap."
+              icon={<Car className="w-5 h-5" strokeWidth={1.75} />}
+              title="No active cars"
             />
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-72 overflow-y-auto pr-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-72 overflow-y-auto pr-0.5">
             {drivers.map((d) => {
               const isSelected = broadcastFocus === d.number;
               return (
@@ -118,10 +119,10 @@ export const DirectorLiveControls: React.FC<DirectorLiveControlsProps> = ({
                   data-testid={`btn-focus-car-${d.number}`}
                   aria-pressed={isSelected}
                   onClick={() => onSetFocus(d.number)}
-                  className={`py-2 px-2.5 rounded-lg text-xs flex items-center justify-between gap-2 transition-colors border cursor-pointer tabular-nums ${
+                  className={`py-2 px-2.5 rounded-md text-xs flex items-center justify-between gap-2 transition-colors border cursor-pointer tabular-nums ${
                     isSelected
                       ? "bg-amber-500/15 text-amber-300 border-amber-500 font-bold"
-                      : "bg-[#161D29] hover:bg-[#1C2534] text-slate-200 border-[#273244] hover:border-[#384760]"
+                      : "bg-[#171C26] hover:bg-[#1E2533] text-slate-200 border-[#2A3242] hover:border-[#3A455A]"
                   }`}
                 >
                   <span className="inline-flex items-center gap-1.5 font-mono font-bold shrink-0">

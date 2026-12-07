@@ -198,11 +198,11 @@ export const App: React.FC = () => {
     return (
       <div
         data-testid="auth-loader"
-        className="min-h-screen bg-[#0A0D12] text-[#F3F6FA] flex flex-col items-center justify-center gap-4"
+        className="min-h-screen bg-[#090B0E] text-[#F1F5F9] flex flex-col items-center justify-center gap-3"
       >
-        <div className="w-10 h-10 border-2 border-[#1E2736] border-t-amber-500 rounded-full animate-spin" />
-        <div className="text-xs font-orbitron tracking-wider text-slate-400">
-          Memuat Kendali Balap...
+        <div className="w-7 h-7 border-2 border-[#1E2430] border-t-amber-500 rounded-full animate-spin" />
+        <div className="text-[11px] font-mono tracking-wider text-[#94A3B8] uppercase">
+          Loading...
         </div>
       </div>
     );

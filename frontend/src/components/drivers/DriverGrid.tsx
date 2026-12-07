@@ -1,5 +1,5 @@
 import React from "react";
-import { Users, RotateCw, Pencil, Trash2, ShieldAlert, UserPlus } from "lucide-react";
+import { Users, RotateCw, Pencil, Trash2, ShieldAlert, Plus } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import type { DriverState } from "../../types/race";
 import { DriverCard } from "./DriverCard";
@@ -7,7 +7,7 @@ import { api } from "../../services/api";
 import { requestConfirmation } from "../../utils/dialog";
 import { getClassPriority } from "../../constants/classes";
 import { filterRosterByMode } from "../../utils/telemetry";
-import { ActionButton, EmptyState, PanelCard } from "../ui/Primitives";
+import { ActionButton, EmptyState, IconButton, PanelCard } from "../ui/Primitives";
 
 export const DriverGrid: React.FC = () => {
   const drivers = useRaceStore((s) => s.drivers);
@@ -51,23 +51,20 @@ export const DriverGrid: React.FC = () => {
       await api.reloadDrivers();
       const fresh = await api.getRaceData();
       setRaceData(fresh);
-      addToast(
-        isEndurance ? "Daftar mobil WEC dimuat ulang." : "Daftar pembalap dimuat ulang.",
-        "info"
-      );
+      addToast(isEndurance ? "WEC grid reloaded" : "Grid reloaded", "info");
     } catch {
-      addToast("Gagal memuat ulang daftar pembalap.", "error");
+      addToast("Reload failed", "error");
     }
   };
 
   const handleEditDriver = () => {
     if (selectedDriverNumber === null) {
-      addToast("Pilih salah satu pembalap terlebih dahulu untuk diubah.", "warning");
+      addToast("Select a driver first", "warning");
       return;
     }
     const driverToEdit = drivers.find((d) => d.number === selectedDriverNumber);
     if (!driverToEdit) {
-      addToast("Kelola mobil WEC melalui panel Ketahanan WEC.", "info");
+      addToast("Edit WEC cars in WEC panel", "info");
       return;
     }
     setEditingDriver(driverToEdit);
@@ -76,21 +73,21 @@ export const DriverGrid: React.FC = () => {
 
   const handleDeleteDriver = () => {
     if (selectedDriverNumber === null) {
-      addToast("Pilih salah satu pembalap terlebih dahulu untuk dihapus.", "warning");
+      addToast("Select a driver first", "warning");
       return;
     }
     const targetNumber = selectedDriverNumber;
     const dbDriver = drivers.find((d) => d.number === targetNumber);
     if (!dbDriver) {
-      addToast("Hapus mobil WEC melalui panel Ketahanan WEC.", "info");
+      addToast("Remove WEC cars in WEC panel", "info");
       return;
     }
-    const nameDisplay = dbDriver.name || `Pembalap #${targetNumber}`;
+    const nameDisplay = dbDriver.name || `#${targetNumber}`;
     requestConfirmation({
-      title: `Hapus Pembalap #${targetNumber}?`,
-      message: `Hapus ${nameDisplay} (#${targetNumber}) dari sesi dan database?`,
-      confirmText: "Hapus",
-      cancelText: "Batal",
+      title: `Delete #${targetNumber}`,
+      message: `Remove ${nameDisplay} (#${targetNumber}) from session and database?`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
       variant: "danger",
       onConfirm: async () => {
         try {
@@ -100,9 +97,9 @@ export const DriverGrid: React.FC = () => {
           }
           const fresh = await api.getRaceData();
           setRaceData(fresh);
-          addToast(`Pembalap #${targetNumber} berhasil dihapus.`, "success");
+          addToast(`Removed #${targetNumber}`, "success");
         } catch (err: any) {
-          addToast(err?.message || "Gagal menghapus pembalap.", "error");
+          addToast(err?.message || "Delete failed", "error");
         }
       },
     });
@@ -115,15 +112,15 @@ export const DriverGrid: React.FC = () => {
   return (
     <PanelCard
       testId="driver-grid"
-      title={isEndurance ? "Daftar Mobil WEC" : "Daftar Pembalap"}
-      icon={<Users className="w-4 h-4" />}
+      title={isEndurance ? "WEC Grid" : "Grid"}
+      icon={<Users strokeWidth={1.75} className="w-3.5 h-3.5" />}
       headerRight={
         <div className="flex items-center gap-1.5">
           <span
             data-testid="driver-count"
-            className="text-xs font-mono text-slate-400 mr-1 tabular-nums"
+            className="text-[11px] font-mono text-[#94A3B8] mr-1 tabular-nums"
           >
-            {sortedDrivers.length} {isEndurance ? "mobil" : "pembalap"}
+            {sortedDrivers.length}
           </span>
 
           <ActionButton
@@ -132,94 +129,72 @@ export const DriverGrid: React.FC = () => {
             size="sm"
             onClick={() => (isEndurance ? setActivePanel("endurance") : setActiveModal("addDriver"))}
           >
-            <UserPlus className="w-3.5 h-3.5" />
-            <span>Tambah</span>
+            <Plus strokeWidth={2} className="w-3.5 h-3.5" />
+            <span>Add</span>
           </ActionButton>
 
-          <ActionButton
+          <IconButton
             data-testid="btn-reload-drivers"
-            variant="secondary"
-            size="sm"
+            variant="default"
+            label="Reload grid"
             onClick={handleReload}
-            aria-label="Muat ulang daftar"
-            title="Muat ulang dari database"
-            className="px-2"
           >
-            <RotateCw className="w-3.5 h-3.5" />
-          </ActionButton>
+            <RotateCw strokeWidth={1.75} className="w-3.5 h-3.5" />
+          </IconButton>
 
-          <ActionButton
+          <IconButton
             data-testid="btn-edit-driver"
-            variant="secondary"
-            size="sm"
+            variant={selectedDriverNumber !== null ? "active" : "default"}
+            label={
+              selectedDriverNumber !== null
+                ? `Edit #${selectedDriverNumber}`
+                : "Edit selected driver"
+            }
             onClick={handleEditDriver}
-            aria-label={
-              selectedDriverNumber !== null
-                ? `Ubah Pembalap #${selectedDriverNumber}`
-                : "Ubah pembalap terpilih"
-            }
-            title={
-              selectedDriverNumber !== null
-                ? `Ubah Pembalap #${selectedDriverNumber}`
-                : "Pilih pembalap terlebih dahulu"
-            }
-            className={`px-2 ${
-              selectedDriverNumber !== null ? "border-amber-500/50 text-amber-400" : ""
-            }`}
           >
-            <Pencil className="w-3.5 h-3.5" />
-          </ActionButton>
+            <Pencil strokeWidth={1.75} className="w-3.5 h-3.5" />
+          </IconButton>
 
-          <ActionButton
+          <IconButton
             data-testid="btn-delete-driver"
-            variant="danger"
-            size="sm"
+            variant="default"
             disabled={selectedDriverNumber === null}
+            label={
+              selectedDriverNumber !== null
+                ? `Delete #${selectedDriverNumber}`
+                : "Delete selected driver"
+            }
             onClick={handleDeleteDriver}
-            aria-label={
-              selectedDriverNumber !== null
-                ? `Hapus Pembalap #${selectedDriverNumber}`
-                : "Hapus pembalap terpilih"
-            }
-            title={
-              selectedDriverNumber !== null
-                ? `Hapus Pembalap #${selectedDriverNumber}`
-                : "Pilih pembalap terlebih dahulu"
-            }
-            className="px-2"
+            className="hover:text-red-400 hover:bg-red-500/15 hover:border-red-500/40"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-          </ActionButton>
+            <Trash2 strokeWidth={1.75} className="w-3.5 h-3.5" />
+          </IconButton>
         </div>
       }
       className="h-full select-none"
-      bodyClassName="gap-4"
+      bodyClassName="gap-3"
     >
-      {/* Roster Grid or Balanced Empty State */}
+      {/* Roster Grid or Empty State */}
       {sortedDrivers.length === 0 ? (
-        <div className="flex-1 flex items-center justify-center min-h-[280px]">
+        <div className="flex-1 flex items-center justify-center min-h-[260px]">
           <EmptyState
-            icon={<Users className="w-5 h-5" />}
-            title={isEndurance ? "Belum ada mobil WEC terdaftar" : "Belum ada pembalap di sesi ini"}
-            description={
-              isEndurance
-                ? "Daftarkan mobil ketahanan melalui panel WEC untuk mulai memantau grid dan pergantian pembalap."
-                : "Tambahkan pembalap ke grid atau muat ulang data tersimpan untuk memulai sesi balap."
-            }
+            compact
+            icon={<Users strokeWidth={1.75} className="w-4 h-4" />}
+            title={isEndurance ? "No WEC cars" : "No drivers"}
             action={
               <ActionButton
                 variant="primary"
                 size="sm"
                 onClick={() => (isEndurance ? setActivePanel("endurance") : setActiveModal("addDriver"))}
               >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>{isEndurance ? "Buka Panel WEC" : "Tambah Pembalap Pertama"}</span>
+                <Plus strokeWidth={2} className="w-3.5 h-3.5" />
+                <span>{isEndurance ? "Open WEC" : "Add Driver"}</span>
               </ActionButton>
             }
           />
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 flex-1 min-h-[280px] overflow-y-auto pr-1 content-start">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 flex-1 min-h-[260px] overflow-y-auto pr-0.5 content-start">
           {sortedDrivers.map((driver) => (
             <DriverCard
               key={driver.number}
@@ -232,34 +207,32 @@ export const DriverGrid: React.FC = () => {
       )}
 
       {/* Penalty Summary Footer */}
-      <div className="border-t border-[#1E2736] pt-3 mt-auto">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-            <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
-            <span>Ringkasan Penalti</span>
+      <div className="border-t border-[#1E2430] pt-2.5 mt-auto">
+        <div className="flex items-center justify-between mb-1.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#94A3B8]">
+            <ShieldAlert strokeWidth={1.75} className="w-3.5 h-3.5 text-[#64748B]" />
+            <span>Penalties</span>
           </div>
-          <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-            {penalizedDrivers.length} aktif
+          <span className="text-[11px] font-mono text-[#64748B] tabular-nums">
+            {penalizedDrivers.length}
           </span>
         </div>
 
         <div
           data-testid="penalty-summary"
-          className="bg-[#0E131B] px-3 py-2 rounded-lg border border-[#1E2736] text-xs min-h-9 flex flex-col justify-center"
+          className="bg-[#0D1015] px-2.5 py-2 rounded-md border border-[#1E2430] text-xs min-h-8 flex flex-col justify-center"
         >
           {penalizedDrivers.length === 0 ? (
-            <span className="text-slate-500 text-[11px]">
-              Belum ada penalti waktu yang tercatat pada sesi ini.
-            </span>
+            <span className="text-[#64748B] text-[11px] font-mono">None</span>
           ) : (
             <div className="flex flex-col gap-1 max-h-24 overflow-y-auto pr-1 tabular-nums">
               {penalizedDrivers.map((d) => (
                 <div
                   key={d.number}
-                  className="flex justify-between items-center py-0.5 text-slate-300"
+                  className="flex justify-between items-center py-0.5 text-[#CBD5E1]"
                 >
                   <span className="truncate">
-                    <strong className="font-mono text-slate-100 mr-1.5">#{d.number}</strong>
+                    <strong className="font-mono text-[#F1F5F9] mr-1.5">#{d.number}</strong>
                     {d.name}
                   </span>
                   <span className="font-mono font-bold text-red-400 shrink-0 ml-2">

@@ -6,7 +6,7 @@ import { requestConfirmation } from "../../utils/dialog";
 import { CDN_ICONS, DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
 import { formatLapTime } from "../../utils/formatters";
 import { sanitizeImageUrl } from "../../utils/telemetry";
-import { ActionButton, EmptyState, SafeImage } from "../ui/Primitives";
+import { ActionButton, EmptyState, IconButton, SafeImage } from "../ui/Primitives";
 import { EnduranceCarForm } from "./EnduranceCarForm";
 
 const EMPTY_SLOTS: [string, string, string] = ["", "", ""];
@@ -39,7 +39,7 @@ export const EndurancePanel: React.FC = () => {
       const data = await api.getEnduranceCars();
       setCars(data);
     } catch {
-      addToast("Gagal memuat daftar mobil ketahanan.", "error");
+      addToast("Failed to load WEC cars", "error");
     } finally {
       setLoading(false);
     }
@@ -53,7 +53,7 @@ export const EndurancePanel: React.FC = () => {
         if (!cancelled) setCars(data);
       })
       .catch(() => {
-        if (!cancelled) addToast("Gagal memuat daftar mobil ketahanan.", "error");
+        if (!cancelled) addToast("Failed to load WEC cars", "error");
       });
     if (teams.length === 0) {
       api
@@ -158,7 +158,7 @@ export const EndurancePanel: React.FC = () => {
     e.preventDefault();
     const finalTeam = teamSelection === "Custom" ? customTeamName.trim() : teamName.trim();
     if (carNumber === "" || Number(carNumber) <= 0 || !finalTeam || !driverNames[0].trim()) {
-      addToast("Nomor mobil, nama tim, dan Pembalap 1 wajib diisi.", "warning");
+      addToast("Car #, team, and Driver 1 required", "warning");
       return;
     }
 
@@ -168,7 +168,7 @@ export const EndurancePanel: React.FC = () => {
       if (raw) {
         const clean = sanitizeImageUrl(raw);
         if (!clean) {
-          addToast(`URL foto Pembalap ${i + 1} tidak valid.`, "warning");
+          addToast(`Invalid Driver ${i + 1} photo URL`, "warning");
           return;
         }
         sanitizedPhotos[i] = clean;
@@ -192,36 +192,38 @@ export const EndurancePanel: React.FC = () => {
     try {
       if (editingCarNumber !== null) {
         await api.updateEnduranceCar(payload);
-        addToast(`Mobil #${carNumber} berhasil diperbarui.`, "success");
+        addToast(`Car #${carNumber} updated`, "success");
       } else {
         await api.addEnduranceCar(payload);
-        addToast(`Mobil #${carNumber} berhasil didaftarkan.`, "success");
+        addToast(`Car #${carNumber} added`, "success");
       }
       handleResetForm();
       loadCars();
-    } catch (err: any) {
-      addToast(
-        err?.message ||
-          (editingCarNumber !== null ? "Gagal memperbarui mobil WEC." : "Gagal mendaftarkan mobil WEC."),
-        "error"
-      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : editingCarNumber !== null
+          ? "Failed to update car"
+          : "Failed to add car";
+      addToast(msg, "error");
     }
   };
 
   const handleDeleteCar = (cNum: number, tName: string) => {
     requestConfirmation({
-      title: `Hapus Mobil #${cNum}?`,
-      message: `Hapus mobil #${cNum} (${tName}) dari daftar WEC?`,
-      confirmText: "Hapus",
-      cancelText: "Batal",
+      title: `Delete Car #${cNum}?`,
+      message: `Remove car #${cNum} (${tName}) from WEC grid?`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.deleteEnduranceCar(cNum);
-          addToast(`Mobil #${cNum} dihapus.`, "info");
+          addToast(`Car #${cNum} removed`, "info");
           loadCars();
         } catch {
-          addToast("Gagal menghapus mobil.", "error");
+          addToast("Failed to remove car", "error");
         }
       },
     });
@@ -229,18 +231,18 @@ export const EndurancePanel: React.FC = () => {
 
   const handleClearCars = () => {
     requestConfirmation({
-      title: "Hapus Semua Mobil WEC?",
-      message: "Apakah Anda yakin ingin menghapus seluruh mobil ketahanan yang terdaftar?",
-      confirmText: "Hapus Semua",
-      cancelText: "Batal",
+      title: "Clear All WEC Cars?",
+      message: "Remove every registered endurance car from the session?",
+      confirmText: "Clear All",
+      cancelText: "Cancel",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.clearEnduranceCars();
-          addToast("Seluruh mobil ketahanan dihapus.", "info");
+          addToast("All WEC cars cleared", "info");
           loadCars();
         } catch {
-          addToast("Gagal menghapus daftar mobil.", "error");
+          addToast("Failed to clear cars", "error");
         }
       },
     });
@@ -250,44 +252,44 @@ export const EndurancePanel: React.FC = () => {
     try {
       if (sessionMode === "endurance") {
         await api.setSessionMode("sprint");
-        addToast("Beralih ke Mode Balap Sprint.", "info");
+        addToast("Switched to Sprint mode", "info");
       } else {
         await api.setSessionMode("endurance");
-        addToast("Mode Ketahanan WEC diaktifkan.", "success");
+        addToast("WEC mode active", "success");
       }
     } catch {
-      addToast("Gagal mengubah mode sesi.", "error");
+      addToast("Failed to switch mode", "error");
     }
   };
 
   const handleManualSwap = async (cNum: number, nextDriver: string) => {
     try {
       await api.manualSwap(cNum, nextDriver);
-      addToast(`Pembalap mobil #${cNum} diganti ke ${nextDriver}.`, "success");
+      addToast(`#${cNum} driver swapped to ${nextDriver}`, "success");
     } catch {
-      addToast("Gagal mengganti pembalap aktif.", "error");
+      addToast("Driver swap failed", "error");
     }
   };
 
   return (
-    <div data-testid="panel-endurance" className="flex flex-col h-full gap-4 select-none overflow-y-auto pr-1">
+    <div data-testid="panel-endurance" className="flex flex-col h-full gap-3.5 select-none overflow-y-auto pr-0.5">
       {/* Mode Banner */}
-      <div className="p-3.5 rounded-xl bg-[#11161F] border border-[#1E2736] flex flex-col gap-3">
+      <div className="p-3 rounded-md bg-[#11151C] border border-[#1E2430] flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-400" />
-            <span className="font-orbitron font-bold text-xs text-[#F3F6FA]">Mode Ketahanan WEC</span>
+            <Trophy className="w-4 h-4 text-amber-400" strokeWidth={1.75} />
+            <span className="font-orbitron font-bold text-xs tracking-wide text-[#F1F5F9]">WEC Mode</span>
           </div>
           <span
             className={`text-[11px] font-mono font-semibold ${
               sessionMode === "endurance" ? "text-emerald-400" : "text-slate-400"
             }`}
           >
-            {sessionMode === "endurance" ? enduranceState?.phase || "AKTIF" : "SPRINT"}
+            {sessionMode === "endurance" ? enduranceState?.phase || "ACTIVE" : "SPRINT"}
           </span>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex gap-1.5">
           <ActionButton
             variant={sessionMode === "endurance" ? "secondary" : "primary"}
             size="sm"
@@ -296,13 +298,13 @@ export const EndurancePanel: React.FC = () => {
           >
             {sessionMode === "endurance" ? (
               <>
-                <Square className="w-3.5 h-3.5" />
-                <span>Kembali ke Sprint</span>
+                <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Switch to Sprint</span>
               </>
             ) : (
               <>
-                <CheckCircle className="w-3.5 h-3.5" />
-                <span>Aktifkan Mode WEC</span>
+                <CheckCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <span>Enable WEC</span>
               </>
             )}
           </ActionButton>
@@ -311,36 +313,35 @@ export const EndurancePanel: React.FC = () => {
             href="/endurance"
             target="_blank"
             rel="noreferrer"
-            className="h-8 px-2.5 rounded-lg text-[11px] font-medium bg-[#161D29] hover:bg-[#1C2534] text-slate-200 border border-[#273244] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            className="h-7 px-2.5 rounded-md text-[11px] font-medium bg-[#171C26] hover:bg-[#1E2533] text-slate-200 border border-[#2A3242] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
-            <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+            <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
             <span>Overlay</span>
           </a>
         </div>
       </div>
 
       {/* Action Bar */}
-      <div className="flex gap-2">
+      <div className="flex gap-1.5">
         <ActionButton
           variant={showAddForm ? "secondary" : "primary"}
           size="md"
           fullWidth
           onClick={handleToggleAddForm}
         >
-          {showAddForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          <span>{showAddForm ? "Tutup Form" : "Daftarkan Mobil WEC"}</span>
+          {showAddForm ? <X className="w-4 h-4" strokeWidth={1.75} /> : <Plus className="w-4 h-4" strokeWidth={1.75} />}
+          <span>{showAddForm ? "Close" : "Add Car"}</span>
         </ActionButton>
 
-        <ActionButton
-          variant="secondary"
+        <IconButton
           size="md"
+          variant="default"
+          label="Reload WEC cars"
           onClick={loadCars}
-          aria-label="Muat ulang daftar mobil"
-          title="Muat ulang"
-          className="px-3"
+          disabled={loading}
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-        </ActionButton>
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} strokeWidth={1.75} />
+        </IconButton>
       </div>
 
       {showAddForm && (
@@ -376,15 +377,15 @@ export const EndurancePanel: React.FC = () => {
       {/* Cars List */}
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span className="font-mono tabular-nums">Daftar Mobil ({cars.length})</span>
+          <span className="font-mono tabular-nums">Cars ({cars.length})</span>
           {cars.length > 0 && (
             <button
               type="button"
               onClick={handleClearCars}
               className="text-red-400 hover:text-red-300 inline-flex items-center gap-1 cursor-pointer"
             >
-              <Trash2 className="w-3 h-3" />
-              <span>Hapus Semua</span>
+              <Trash2 className="w-3 h-3" strokeWidth={1.75} />
+              <span>Clear All</span>
             </button>
           )}
         </div>
@@ -392,9 +393,8 @@ export const EndurancePanel: React.FC = () => {
         {cars.length === 0 ? (
           <EmptyState
             compact
-            icon={<Car className="w-5 h-5" />}
-            title="Belum ada mobil WEC terdaftar"
-            description="Tambahkan mobil ketahanan lengkap dengan kelas dan susunan hingga 3 pembalap."
+            icon={<Car className="w-5 h-5" strokeWidth={1.75} />}
+            title="No WEC cars"
           />
         ) : (
           cars.map((car) => {
@@ -407,18 +407,18 @@ export const EndurancePanel: React.FC = () => {
             return (
               <div
                 key={car.car_number}
-                className="p-3 rounded-xl bg-[#11161F] border border-[#1E2736] flex flex-col gap-2.5"
+                className="p-2.5 rounded-md bg-[#11151C] border border-[#1E2430] flex flex-col gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <div
-                      className="w-7 h-7 rounded-md flex items-center justify-center font-f1-bold text-xs text-white shrink-0 tabular-nums"
+                      className="w-7 h-7 rounded flex items-center justify-center font-f1-bold text-xs text-white shrink-0 tabular-nums"
                       style={{ backgroundColor: car.color || "#F59E0B" }}
                     >
                       #{car.car_number}
                     </div>
                     {teamLogoSrc && (
-                      <div className="w-7 h-7 rounded-md bg-[#0E131B] border border-[#273244] p-0.5 shrink-0">
+                      <div className="w-7 h-7 rounded bg-[#090B0E] border border-[#2A3242] p-0.5 shrink-0">
                         <SafeImage
                           src={teamLogoSrc}
                           fallbackSrc={CDN_ICONS.DEFAULT_LOGO}
@@ -428,10 +428,10 @@ export const EndurancePanel: React.FC = () => {
                       </div>
                     )}
                     <div className="min-w-0">
-                      <div className="font-semibold text-xs text-[#F3F6FA] truncate">
+                      <div className="font-semibold text-xs text-[#F1F5F9] truncate">
                         {car.team_name}
                       </div>
-                      <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-slate-400 tabular-nums">
+                      <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-mono text-slate-400 tabular-nums">
                         <span>{car.car_class}</span>
                         <span>·</span>
                         <label className="inline-flex items-center gap-1">
@@ -449,15 +449,15 @@ export const EndurancePanel: React.FC = () => {
                                     car_number: car.car_number,
                                     grid_position: val,
                                   });
-                                  addToast(`Grid mobil #${car.car_number} diperbarui ke P${val}.`, "success");
+                                  addToast(`#${car.car_number} grid set to P${val}`, "success");
                                   loadCars();
                                 } catch {
-                                  addToast("Gagal memperbarui posisi grid.", "error");
+                                  addToast("Failed to update grid", "error");
                                 }
                               }
                             }}
-                            className="w-10 px-1 py-0.5 rounded bg-[#161D29] border border-[#273244] text-[10px] text-amber-400 text-center focus:outline-none focus:border-amber-500"
-                            title="Ubah posisi grid"
+                            className="w-10 px-1 py-0.5 rounded bg-[#171C26] border border-[#2A3242] text-[10px] text-amber-400 text-center focus:outline-none focus:border-amber-500"
+                            title="Grid position"
                           />
                         </label>
                         {liveCar?.in_pit && <span className="text-amber-400 font-bold">PIT</span>}
@@ -466,28 +466,26 @@ export const EndurancePanel: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      label={`Edit car #${car.car_number}`}
                       onClick={() => handleOpenEdit(car)}
-                      aria-label={`Ubah mobil #${car.car_number}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161D29] transition-colors cursor-pointer"
-                      title="Ubah mobil"
                     >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
+                      <Edit2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </IconButton>
+                    <IconButton
+                      size="xs"
+                      variant="danger"
+                      label={`Delete car #${car.car_number}`}
                       onClick={() => handleDeleteCar(car.car_number, car.team_name)}
-                      aria-label={`Hapus mobil #${car.car_number}`}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                      title="Hapus mobil"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    </IconButton>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#1E2736]">
+                <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[#1E2430]">
                   {roster.map((driverName: string, dIdx: number) => {
                     const isActive =
                       activeDriver?.toLowerCase().trim() === driverName.toLowerCase().trim();
@@ -501,13 +499,13 @@ export const EndurancePanel: React.FC = () => {
                     return (
                       <div
                         key={driverName}
-                        className={`px-2 py-1 rounded-md text-[11px] flex items-center gap-1.5 border ${
+                        className={`px-2 py-1 rounded text-[11px] flex items-center gap-1.5 border ${
                           isActive
                             ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40 font-semibold"
-                            : "bg-[#161D29] text-slate-300 border-[#273244]"
+                            : "bg-[#171C26] text-slate-300 border-[#2A3242]"
                         }`}
                       >
-                        <div className="w-4 h-5 rounded overflow-hidden bg-[#0E131B] shrink-0">
+                        <div className="w-4 h-5 rounded overflow-hidden bg-[#090B0E] shrink-0">
                           <SafeImage
                             src={photoUrl}
                             fallbackSrc={DRIVER_PLACEHOLDER_URL}
@@ -520,11 +518,11 @@ export const EndurancePanel: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleManualSwap(car.car_number, driverName)}
-                            aria-label={`Ganti pembalap aktif ke ${driverName}`}
+                            aria-label={`Swap active driver to ${driverName}`}
                             className="text-slate-400 hover:text-amber-400 cursor-pointer"
-                            title="Ganti ke pembalap ini"
+                            title={`Swap to ${driverName}`}
                           >
-                            <ArrowRightLeft className="w-3 h-3" />
+                            <ArrowRightLeft className="w-3 h-3" strokeWidth={1.75} />
                           </button>
                         )}
                       </div>
@@ -533,7 +531,7 @@ export const EndurancePanel: React.FC = () => {
                 </div>
 
                 {liveCar && (
-                  <div className="flex items-center justify-between pt-2 border-t border-[#1E2736] text-[11px] font-mono text-slate-400 tabular-nums">
+                  <div className="flex items-center justify-between pt-2 border-t border-[#1E2430] text-[11px] font-mono text-slate-400 tabular-nums">
                     <span>
                       LAP <strong className="text-white">{liveCar.total_laps}</strong>
                     </span>
@@ -542,7 +540,7 @@ export const EndurancePanel: React.FC = () => {
                       {liveCar.overall_position})
                     </span>
                     <span>
-                      Terbaik{" "}
+                      Best{" "}
                       <strong className="text-slate-200">
                         {liveCar.best_lap ? formatLapTime(liveCar.best_lap) : "--"}
                       </strong>

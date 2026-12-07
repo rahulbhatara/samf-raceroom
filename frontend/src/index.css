@@ -59,20 +59,21 @@
 @theme {
   --font-sans: 'Formula1 Regular', 'Formula1', system-ui, -apple-system, sans-serif;
   --font-orbitron: 'Formula1 Bold', 'Formula1', 'Orbitron', system-ui, sans-serif;
-  --font-mono: 'Formula1 Regular', 'Roboto Mono', 'Courier New', monospace;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', 'Menlo', 'Consolas', monospace;
   --font-f1: 'Formula1 Regular', 'Formula1', sans-serif;
   --font-f1-bold: 'Formula1 Bold', 'Formula1', sans-serif;
   --font-f1-regular: 'Formula1 Regular', 'Formula1', sans-serif;
 
-  /* ─── SAMC Race Control Unified Design Tokens ─────────────────────────── */
-  --color-rc-bg: #0A0D12;
-  --color-rc-chrome: #0E131B;
-  --color-rc-surface: #11161F;
-  --color-rc-surface-2: #161D29;
-  --color-rc-surface-hover: #1C2534;
-  --color-rc-border: #1E2736;
-  --color-rc-border-strong: #2C384D;
-  --color-rc-text: #F3F6FA;
+  /* ─── SAMC Race Control High-Contrast HMI Tokens ──────────────────────── */
+  --color-rc-bg: #090B0E;
+  --color-rc-chrome: #0D1015;
+  --color-rc-surface: #11151C;
+  --color-rc-surface-2: #171C26;
+  --color-rc-surface-hover: #1E2533;
+  --color-rc-border: #1E2430;
+  --color-rc-border-default: #2A3242;
+  --color-rc-border-strong: #3A455A;
+  --color-rc-text: #F1F5F9;
   --color-rc-text-muted: #94A3B8;
   --color-rc-text-dim: #64748B;
   --color-rc-accent: #F59E0B;
@@ -83,7 +84,7 @@
   --color-racing-red: #EF4444;
   --color-racing-green: #10B981;
   --color-racing-blue: #3B82F6;
-  --color-racing-yellow: #FACC15;
+  --color-racing-yellow: #EAB308;
   --color-racing-purple: #A855F7;
 
   /* CEF-Safe Solid Hex Colors (replaces unsupported oklch() values) */
@@ -153,24 +154,44 @@
   --color-blue-600: #2563eb;
   --color-blue-950: #172554;
 
+  --color-sky-300: #7dd3fc;
+  --color-sky-400: #38bdf8;
+  --color-sky-500: #0ea5e9;
+
   --color-cyan-300: #67e8f9;
   --color-cyan-400: #22d3ee;
   --color-cyan-500: #06b6d4;
 }
 
+:root {
+  --surface-canvas: #090B0E;
+  --surface-chrome: #0D1015;
+  --surface-panel: #11151C;
+  --surface-control: #171C26;
+  --surface-hover: #1E2533;
+  --border-subtle: #1E2430;
+  --border-default: #2A3242;
+  --border-strong: #3A455A;
+  --text-primary: #F1F5F9;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+  --accent-primary: #F59E0B;
+  --accent-hover: #D97706;
+}
+
 @layer base {
   * {
-    border-color: #1E2736;
+    border-color: var(--border-subtle);
   }
 
   html, body, #root {
-    color: #F3F6FA;
+    color: var(--text-primary);
   }
 
   body {
-    background-color: #0A0D12;
-    color: #F3F6FA;
-    font-family: 'Formula1 Regular', 'Formula1', system-ui, sans-serif;
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
     letter-spacing: 0.01em;
   }
 }
@@ -180,18 +201,18 @@
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #0A0D12;
+  background: var(--surface-canvas);
 }
 ::-webkit-scrollbar-thumb {
-  background: #273244;
-  border-radius: 3px;
+  background: var(--border-default);
+  border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3B4A63;
+  background: var(--border-strong);
 }
 
 .overlay-passthrough,

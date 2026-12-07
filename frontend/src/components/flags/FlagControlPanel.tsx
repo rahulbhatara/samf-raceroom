@@ -13,18 +13,18 @@ interface FlagButtonConfig {
 }
 
 const FLAG_BUTTONS: FlagButtonConfig[] = [
-  { key: "sector_1", apiName: "sector_1", label: "Kuning S1", activeClass: "bg-yellow-400 text-[#0A0D12] border-yellow-300 font-bold" },
-  { key: "sector_2", apiName: "sector_2", label: "Kuning S2", activeClass: "bg-yellow-400 text-[#0A0D12] border-yellow-300 font-bold" },
-  { key: "sector_3", apiName: "sector_3", label: "Kuning S3", activeClass: "bg-yellow-400 text-[#0A0D12] border-yellow-300 font-bold" },
-  { key: "yellow_flag", apiName: "yellow_flag", label: "Kuning Penuh", activeClass: "bg-yellow-400 text-[#0A0D12] border-yellow-300 font-bold" },
-  { key: "safety_car", apiName: "safety_car", label: "Safety Car", activeClass: "bg-amber-400 text-[#0A0D12] border-amber-300 font-bold" },
-  { key: "sc_ending", apiName: "sc_ending", label: "SC Berakhir", activeClass: "bg-orange-500 text-white border-orange-400 font-bold" },
-  { key: "red_flag", apiName: "red_flag", label: "Bendera Merah", activeClass: "bg-red-600 text-white border-red-500 font-bold" },
-  { key: "formation_lap", apiName: "formation_lap", label: "Formasi", activeClass: "bg-slate-200 text-[#0A0D12] border-white font-bold" },
+  { key: "sector_1", apiName: "sector_1", label: "YEL S1", activeClass: "bg-yellow-400 text-[#090B0E] border-yellow-300 font-bold" },
+  { key: "sector_2", apiName: "sector_2", label: "YEL S2", activeClass: "bg-yellow-400 text-[#090B0E] border-yellow-300 font-bold" },
+  { key: "sector_3", apiName: "sector_3", label: "YEL S3", activeClass: "bg-yellow-400 text-[#090B0E] border-yellow-300 font-bold" },
+  { key: "yellow_flag", apiName: "yellow_flag", label: "Full Yellow", activeClass: "bg-yellow-400 text-[#090B0E] border-yellow-300 font-bold" },
+  { key: "safety_car", apiName: "safety_car", label: "Safety Car", activeClass: "bg-amber-400 text-[#090B0E] border-amber-300 font-bold" },
+  { key: "sc_ending", apiName: "sc_ending", label: "SC In", activeClass: "bg-orange-500 text-white border-orange-400 font-bold" },
+  { key: "red_flag", apiName: "red_flag", label: "Red Flag", activeClass: "bg-red-600 text-white border-red-500 font-bold" },
+  { key: "formation_lap", apiName: "formation_lap", label: "Formation", activeClass: "bg-slate-200 text-[#090B0E] border-white font-bold" },
 ];
 
 const INACTIVE_FLAG_CLASS =
-  "bg-[#161D29] text-slate-300 border-[#273244] hover:text-white hover:border-[#384760] hover:bg-[#1C2534]";
+  "bg-[#171C26] text-[#CBD5E1] border-[#2A3242] hover:text-white hover:border-[#3A455A] hover:bg-[#1E2533]";
 
 export const FlagControlPanel: React.FC = () => {
   const flags = useRaceStore((s) => s.flags);
@@ -39,22 +39,22 @@ export const FlagControlPanel: React.FC = () => {
         useRaceStore.getState().setRaceData({ flags: res.flags });
       }
       addToast(
-        `${label}: ${nextValue ? "Aktif" : "Nonaktif"}`,
+        `${label}: ${nextValue ? "ON" : "OFF"}`,
         nextValue ? "success" : "info"
       );
     } catch {
-      addToast(`Gagal memperbarui ${label}`, "error");
+      addToast(`Failed to update ${label}`, "error");
     }
   };
 
-  const handleToggleGreen = () => toggleFlag("green_flag", "Bendera Hijau", flags.green);
+  const handleToggleGreen = () => toggleFlag("green_flag", "Green Flag", flags.green);
 
   const handleStartSequence = async () => {
     try {
       await api.startSequence();
-      addToast("Urutan lampu start dimulai.", "warning");
+      addToast("Start sequence initiated", "warning");
     } catch {
-      addToast("Gagal memulai urutan start.", "error");
+      addToast("Start sequence failed", "error");
     }
   };
 
@@ -64,44 +64,44 @@ export const FlagControlPanel: React.FC = () => {
   return (
     <PanelCard
       testId="flag-control-panel"
-      title="Kendali Bendera & Sesi"
-      icon={<Flag className="w-4 h-4" />}
+      title="Flags & Session"
+      icon={<Flag strokeWidth={1.75} className="w-3.5 h-3.5" />}
       headerRight={
-        <div className="flex items-center gap-3 text-[11px] font-mono tabular-nums">
-          <span className="inline-flex items-center gap-1.5">
+        <div className="flex items-center gap-2.5 text-[10px] font-mono tabular-nums">
+          <span className="inline-flex items-center gap-1">
             <span
               data-testid="dot-green"
-              className={`w-2 h-2 rounded-full ${flags.green ? "bg-emerald-400" : "bg-slate-700"}`}
+              className={`w-1.5 h-1.5 rounded-full ${flags.green ? "bg-emerald-400" : "bg-[#2A3242]"}`}
             />
-            <span className={flags.green ? "text-emerald-400 font-semibold" : "text-slate-500"}>Hijau</span>
+            <span className={flags.green ? "text-emerald-400 font-bold" : "text-[#64748B]"}>GRN</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1">
             <span
               data-testid="dot-yellow"
-              className={`w-2 h-2 rounded-full ${isYellowActive ? "bg-yellow-400" : "bg-slate-700"}`}
+              className={`w-1.5 h-1.5 rounded-full ${isYellowActive ? "bg-yellow-400" : "bg-[#2A3242]"}`}
             />
-            <span className={isYellowActive ? "text-yellow-400 font-semibold" : "text-slate-500"}>Kuning</span>
+            <span className={isYellowActive ? "text-yellow-400 font-bold" : "text-[#64748B]"}>YEL</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1">
             <span
               data-testid="dot-sc"
-              className={`w-2 h-2 rounded-full ${isScActive ? "bg-orange-400" : "bg-slate-700"}`}
+              className={`w-1.5 h-1.5 rounded-full ${isScActive ? "bg-orange-400" : "bg-[#2A3242]"}`}
             />
-            <span className={isScActive ? "text-orange-400 font-semibold" : "text-slate-500"}>SC</span>
+            <span className={isScActive ? "text-orange-400 font-bold" : "text-[#64748B]"}>SC</span>
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1">
             <span
               data-testid="dot-red"
-              className={`w-2 h-2 rounded-full ${flags.red_flag ? "bg-red-500" : "bg-slate-700"}`}
+              className={`w-1.5 h-1.5 rounded-full ${flags.red_flag ? "bg-red-500" : "bg-[#2A3242]"}`}
             />
-            <span className={flags.red_flag ? "text-red-400 font-semibold" : "text-slate-500"}>Merah</span>
+            <span className={flags.red_flag ? "text-red-400 font-bold" : "text-[#64748B]"}>RED</span>
           </span>
         </div>
       }
       className="h-full select-none"
-      bodyClassName="gap-3"
+      bodyClassName="gap-2.5"
     >
-      {/* Primary Race Sequence Actions */}
+      {/* Primary Session Controls */}
       <div className="grid grid-cols-3 gap-2">
         <ActionButton
           data-testid="btn-start-sequence"
@@ -109,8 +109,8 @@ export const FlagControlPanel: React.FC = () => {
           size="md"
           onClick={handleStartSequence}
         >
-          <Play className="w-3.5 h-3.5 fill-current" />
-          <span>Mulai Start</span>
+          <Play strokeWidth={1.75} className="w-3.5 h-3.5 fill-current" />
+          <span>Start</span>
         </ActionButton>
 
         <ActionButton
@@ -119,8 +119,8 @@ export const FlagControlPanel: React.FC = () => {
           size="md"
           onClick={handleToggleGreen}
         >
-          <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Bendera Hijau</span>
+          <CheckCircle2 strokeWidth={1.75} className="w-3.5 h-3.5" />
+          <span>Green</span>
         </ActionButton>
 
         <ActionButton
@@ -129,13 +129,13 @@ export const FlagControlPanel: React.FC = () => {
           size="md"
           onClick={() => setActiveModal("confirmEnd")}
         >
-          <OctagonAlert className="w-3.5 h-3.5" />
-          <span>Akhiri Balap</span>
+          <OctagonAlert strokeWidth={1.75} className="w-3.5 h-3.5" />
+          <span>End Race</span>
         </ActionButton>
       </div>
 
-      {/* Track Directive Flags Grid (4x2) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5 border-t border-[#1E2736]">
+      {/* Track Directives Matrix */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-2 border-t border-[#1E2430]">
         {FLAG_BUTTONS.map((btn) => {
           const isActive = Boolean(flags[btn.key]);
           return (
@@ -145,7 +145,7 @@ export const FlagControlPanel: React.FC = () => {
               data-testid={`btn-${btn.apiName}`}
               aria-pressed={isActive}
               onClick={() => toggleFlag(btn.apiName, btn.label, isActive)}
-              className={`h-9 px-2.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+              className={`h-8 px-2 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors border cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
                 isActive ? btn.activeClass : INACTIVE_FLAG_CLASS
               }`}
             >

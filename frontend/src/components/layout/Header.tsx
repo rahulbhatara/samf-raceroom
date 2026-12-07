@@ -3,12 +3,12 @@ import { LogOut } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { requestLogout } from "../../utils/dialog";
 import { AppTopBar } from "./AppTopBar";
-import { ActionButton } from "../ui/Primitives";
+import { IconButton } from "../ui/Primitives";
 
 const RACE_STATE_MAP = {
-  Racing: { label: "Balapan", tone: "green" as const },
-  Finished: { label: "Selesai", tone: "red" as const },
-  PreRace: { label: "Pra-Balap", tone: "amber" as const },
+  Racing: { label: "Racing", tone: "green" as const },
+  Finished: { label: "Finished", tone: "red" as const },
+  PreRace: { label: "Pre-Race", tone: "amber" as const },
 };
 
 export const Header: React.FC = () => {
@@ -29,7 +29,7 @@ export const Header: React.FC = () => {
     <AppTopBar
       activeView="dashboard"
       testId="header"
-      className="ml-16"
+      className="ml-14"
       showAdminNav
       connectionStatus={connectionStatus}
       raceStateLabel={stateInfo.label}
@@ -38,15 +38,15 @@ export const Header: React.FC = () => {
       totalLaps={totalLaps}
       extraMeta={
         <>
-          <span className="text-slate-700" aria-hidden="true">/</span>
-          <span data-testid="online-badge" className="text-slate-400">
-            <strong className="text-slate-100 font-mono">{totalOnline}</strong> Aktif
+          <span className="text-[#2A3242]" aria-hidden="true">/</span>
+          <span data-testid="online-badge" className="font-mono text-[11px] text-[#94A3B8]">
+            <strong className="text-[#F1F5F9]">{totalOnline}</strong> LIVE
           </span>
-          <span className="text-slate-700" aria-hidden="true">/</span>
-          <span data-testid="pit-badge" className="text-slate-400">
-            PIT:{" "}
-            <strong className={pitDrivers.length > 0 ? "text-amber-400 font-mono" : "text-slate-300 font-normal"}>
-              {pitDrivers.length > 0 ? pitDrivers.join(", ") : "Kosong"}
+          <span className="text-[#2A3242]" aria-hidden="true">/</span>
+          <span data-testid="pit-badge" className="font-mono text-[11px] text-[#94A3B8]">
+            PIT{" "}
+            <strong className={pitDrivers.length > 0 ? "text-amber-400" : "text-[#64748B] font-normal"}>
+              {pitDrivers.length > 0 ? pitDrivers.join(", ") : "—"}
             </strong>
           </span>
         </>
@@ -54,21 +54,17 @@ export const Header: React.FC = () => {
       rightSlot={
         <div className="flex items-center gap-2">
           {currentUser?.username && (
-            <span className="hidden sm:inline text-xs text-slate-400 truncate max-w-[120px]">
+            <span className="hidden sm:inline font-mono text-[11px] text-[#94A3B8] truncate max-w-[110px]">
               {currentUser.username}
             </span>
           )}
-          <ActionButton
-            variant="ghost"
-            size="sm"
+          <IconButton
+            label="Sign out"
+            variant="danger"
             onClick={requestLogout}
-            aria-label="Keluar"
-            title="Keluar"
-            className="text-slate-400 hover:text-red-400 hover:bg-red-500/10"
           >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Keluar</span>
-          </ActionButton>
+            <LogOut strokeWidth={1.75} className="w-3.5 h-3.5" />
+          </IconButton>
         </div>
       }
     />

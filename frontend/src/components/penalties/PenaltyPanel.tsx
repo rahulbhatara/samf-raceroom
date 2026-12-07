@@ -6,13 +6,13 @@ import { filterRosterByMode } from "../../utils/telemetry";
 import { ActionButton, EmptyState, INPUT_CLASS, PanelCard } from "../ui/Primitives";
 
 const PRESET_VIOLATIONS = [
-  { id: "Track Limits", label: "Batas Trek" },
+  { id: "Track Limits", label: "Track Limits" },
   { id: "Jump Start", label: "Jump Start" },
-  { id: "Corner Cutting", label: "Potong Tikungan" },
-  { id: "Illegal Overtake", label: "Salip Ilegal" },
-  { id: "Unsafe Rejoin", label: "Masuk Trek Bahaya" },
-  { id: "Contact", label: "Kontak Ringan" },
-  { id: "Collision", label: "Tabrakan" },
+  { id: "Corner Cutting", label: "Corner Cut" },
+  { id: "Illegal Overtake", label: "Illegal Pass" },
+  { id: "Unsafe Rejoin", label: "Unsafe Rejoin" },
+  { id: "Contact", label: "Contact" },
+  { id: "Collision", label: "Collision" },
   { id: "Brake Check", label: "Brake Check" },
   { id: "DSQ", label: "DSQ" },
 ];
@@ -51,7 +51,7 @@ export const PenaltyPanel: React.FC = () => {
 
   const handleToggleBlackFlag = async () => {
     if (selectedDriverNumber === null) {
-      addToast("Pilih pembalap terlebih dahulu.", "warning");
+      addToast("Select a driver first", "warning");
       return;
     }
 
@@ -60,38 +60,38 @@ export const PenaltyPanel: React.FC = () => {
     try {
       await api.setBlackFlag(targetNumber, nextState);
       addToast(
-        `Bendera Hitam (DSQ) ${nextState ? "diterapkan" : "dicabut"} untuk #${targetNumber}.`,
+        `#${targetNumber} Black Flag ${nextState ? "applied" : "cleared"}`,
         nextState ? "error" : "success"
       );
     } catch {
-      addToast("Gagal memperbarui Bendera Hitam.", "error");
+      addToast("Black flag update failed", "error");
     }
   };
 
   const handleGiveBack = async () => {
     if (selectedDriverNumber === null) {
-      addToast("Pilih pembalap terlebih dahulu.", "warning");
+      addToast("Select a driver first", "warning");
       return;
     }
 
     const targetNumber = selectedDriverNumber;
     try {
       await api.giveBack(targetNumber);
-      addToast(`Peringatan kembalikan posisi dikirim ke #${targetNumber}.`, "warning");
+      addToast(`Give back sent to #${targetNumber}`, "warning");
     } catch {
-      addToast("Gagal mengirim peringatan kembalikan posisi.", "error");
+      addToast("Give back failed", "error");
     }
   };
 
   const handleApplyPenalty = async () => {
     if (selectedDriverNumber === null) {
-      addToast("Pilih pembalap terlebih dahulu.", "warning");
+      addToast("Select a driver first", "warning");
       return;
     }
 
     const violation = selectedViolation || customViolation.trim();
     if (!violation) {
-      addToast("Pilih jenis pelanggaran terlebih dahulu.", "warning");
+      addToast("Select an offense", "warning");
       return;
     }
 
@@ -106,22 +106,22 @@ export const PenaltyPanel: React.FC = () => {
     try {
       await api.applyPenalty(targetNumber, violation, seconds);
       const secText = seconds > 0 ? `+${seconds}s` : "DT";
-      addToast(`Penalti ${violation} (${secText}) diterapkan ke #${targetNumber}.`, "success");
+      addToast(`#${targetNumber} ${violation} (${secText})`, "success");
 
       setSelectedViolation("");
       setCustomViolation("");
       setSelectedTime(0);
       setCustomTime("");
     } catch {
-      addToast("Gagal menerapkan penalti.", "error");
+      addToast("Penalty failed", "error");
     }
   };
 
   return (
     <PanelCard
       testId="penalty-panel"
-      title="Kendali Penalti"
-      icon={<Gavel className="w-4 h-4" />}
+      title="Stewards"
+      icon={<Gavel strokeWidth={1.75} className="w-3.5 h-3.5" />}
       headerRight={
         selectedDriver ? (
           <span
@@ -133,38 +133,33 @@ export const PenaltyPanel: React.FC = () => {
         ) : undefined
       }
       className="h-full select-none"
-      bodyClassName="gap-4"
+      bodyClassName="gap-3.5"
     >
       {!selectedDriver ? (
-        <div className="flex-1 flex flex-col justify-between gap-4">
+        <div className="flex-1 flex flex-col justify-between gap-3">
           <div className="flex-1 flex items-center justify-center">
             <EmptyState
               compact
-              icon={<Car className="w-5 h-5" />}
-              title="Belum ada pembalap dipilih"
-              description={
-                availableDrivers.length > 0
-                  ? "Klik kartu pembalap di grid atau pilih cepat di bawah untuk memberi penalti atau peringatan."
-                  : "Setelah pembalap terdaftar di sesi ini, Anda dapat menjatuhkan penalti waktu atau DSQ dari sini."
-              }
+              icon={<Car strokeWidth={1.75} className="w-4 h-4" />}
+              title="No driver selected"
             />
           </div>
 
           {availableDrivers.length > 0 && (
-            <div className="border-t border-[#1E2736] pt-3">
-              <div className="text-[11px] font-medium text-slate-400 mb-2">
-                Pilih Pembalap Cepat
+            <div className="border-t border-[#1E2430] pt-2.5">
+              <div className="text-[11px] font-medium text-[#94A3B8] mb-1.5">
+                Quick Select
               </div>
-              <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
                 {availableDrivers.map((d) => (
                   <button
                     key={d.number}
                     type="button"
                     onClick={() => setSelectedDriverNumber(d.number)}
-                    className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#161D29] border border-[#273244] hover:border-amber-500/50 hover:bg-[#1C2534] text-left transition-colors cursor-pointer tabular-nums"
+                    className="flex items-center justify-between px-2 py-1.5 rounded-md bg-[#171C26] border border-[#2A3242] hover:border-amber-500/50 hover:bg-[#1E2533] text-left transition-colors cursor-pointer tabular-nums"
                   >
-                    <span className="text-xs text-slate-200 truncate">
-                      <strong className="font-mono text-white mr-1">#{d.number}</strong>
+                    <span className="text-xs text-[#E2E8F0] truncate">
+                      <strong className="font-mono text-[#F1F5F9] mr-1">#{d.number}</strong>
                       {d.name}
                     </span>
                     {d.total_penalty_seconds > 0 && (
@@ -179,11 +174,11 @@ export const PenaltyPanel: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="flex flex-col gap-4 flex-1">
-          {/* Violation Type */}
+        <div className="flex flex-col gap-3.5 flex-1">
+          {/* Offense */}
           <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-2">
-              Jenis Pelanggaran
+            <div className="text-[11px] font-medium text-[#94A3B8] mb-1.5">
+              Offense
             </div>
             <div className="grid grid-cols-3 gap-1.5">
               {PRESET_VIOLATIONS.map((item) => {
@@ -196,12 +191,12 @@ export const PenaltyPanel: React.FC = () => {
                     data-testid={`violation-${item.id}`}
                     aria-pressed={isSelected}
                     onClick={() => handleSelectViolation(item.id)}
-                    className={`py-2 px-2 rounded-lg text-[11px] font-medium transition-colors border cursor-pointer truncate ${
+                    className={`h-8 px-2 rounded-md text-[11px] font-medium transition-colors border cursor-pointer truncate ${
                       isSelected
-                        ? "bg-amber-500 text-[#0A0D12] border-amber-400 font-bold"
+                        ? "bg-amber-500 text-[#090B0E] border-amber-400 font-bold"
                         : isDsq
-                          ? "bg-[#161D29] text-red-300 border-[#273244] hover:border-red-500/50 hover:bg-red-500/10"
-                          : "bg-[#161D29] text-slate-300 border-[#273244] hover:border-[#384760] hover:text-white"
+                          ? "bg-[#171C26] text-red-400 border-[#2A3242] hover:border-red-500/50 hover:bg-red-500/10"
+                          : "bg-[#171C26] text-[#CBD5E1] border-[#2A3242] hover:border-[#3A455A] hover:text-white"
                     }`}
                   >
                     {item.label}
@@ -214,7 +209,8 @@ export const PenaltyPanel: React.FC = () => {
               type="text"
               data-testid="input-custom-violation"
               value={customViolation}
-              placeholder="Atau ketik pelanggaran khusus..."
+              placeholder="Custom offense..."
+              aria-label="Custom offense"
               onChange={(e) => {
                 setCustomViolation(e.target.value);
                 setSelectedViolation("");
@@ -225,8 +221,8 @@ export const PenaltyPanel: React.FC = () => {
 
           {/* Time Penalty */}
           <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-2">
-              Penalti Waktu (detik)
+            <div className="text-[11px] font-medium text-[#94A3B8] mb-1.5">
+              Time (s)
             </div>
             <div className="flex items-center gap-1.5 tabular-nums">
               {PRESET_TIMES.map((seconds) => {
@@ -238,10 +234,10 @@ export const PenaltyPanel: React.FC = () => {
                     data-testid={`time-${seconds}`}
                     aria-pressed={isSelected}
                     onClick={() => handleSelectTime(seconds)}
-                    className={`flex-1 h-9 rounded-lg text-xs font-mono font-bold transition-colors border cursor-pointer ${
+                    className={`flex-1 h-8 rounded-md text-xs font-mono font-bold transition-colors border cursor-pointer ${
                       isSelected
-                        ? "bg-amber-500 text-[#0A0D12] border-amber-400"
-                        : "bg-[#161D29] text-slate-300 border-[#273244] hover:border-[#384760] hover:text-white"
+                        ? "bg-amber-500 text-[#090B0E] border-amber-400"
+                        : "bg-[#171C26] text-[#CBD5E1] border-[#2A3242] hover:border-[#3A455A] hover:text-white"
                     }`}
                   >
                     +{seconds}s
@@ -249,35 +245,35 @@ export const PenaltyPanel: React.FC = () => {
                 );
               })}
 
-              <div className="flex items-center gap-1 bg-[#161D29] h-9 px-2 rounded-lg border border-[#273244]">
+              <div className="flex items-center gap-1 bg-[#171C26] h-8 px-2 rounded-md border border-[#2A3242]">
                 <input
                   type="number"
                   data-testid="input-custom-time"
                   min="0"
                   placeholder="0"
-                  aria-label="Penalti waktu khusus dalam detik"
+                  aria-label="Custom seconds"
                   value={customTime}
                   onChange={(e) => {
                     setCustomTime(e.target.value);
                     setSelectedTime(0);
                   }}
-                  className="w-9 text-center text-xs font-mono font-bold bg-transparent text-[#F3F6FA] placeholder:text-slate-500 focus:outline-none"
+                  className="w-8 text-center text-xs font-mono font-bold bg-transparent text-[#F1F5F9] placeholder:text-[#64748B] focus:outline-none"
                 />
-                <span className="text-[10px] font-mono text-slate-500">s</span>
+                <span className="text-[10px] font-mono text-[#64748B]">s</span>
               </div>
             </div>
           </div>
 
-          {/* Quick Directives: Give Back & Black Flag */}
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1E2736]">
+          {/* Directives */}
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1E2430]">
             <ActionButton
               data-testid="btn-give-back"
               variant="secondary"
               size="md"
               onClick={handleGiveBack}
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Beri Jalan</span>
+              <RotateCcw strokeWidth={1.75} className="w-3.5 h-3.5" />
+              <span>Give Back</span>
             </ActionButton>
 
             <ActionButton
@@ -287,13 +283,13 @@ export const PenaltyPanel: React.FC = () => {
               onClick={handleToggleBlackFlag}
               className={selectedDriver.black_flag ? "bg-red-600 text-white border-red-500" : ""}
             >
-              <Ban className="w-3.5 h-3.5" />
-              <span>{selectedDriver.black_flag ? "Cabut DSQ" : "Bendera Hitam"}</span>
+              <Ban strokeWidth={1.75} className="w-3.5 h-3.5" />
+              <span>{selectedDriver.black_flag ? "Clear DSQ" : "Black Flag"}</span>
             </ActionButton>
           </div>
 
           {/* Primary Apply CTA */}
-          <div className="mt-auto pt-1">
+          <div className="pt-1">
             <ActionButton
               data-testid="btn-apply-penalty"
               variant="primary"
@@ -302,8 +298,8 @@ export const PenaltyPanel: React.FC = () => {
               onClick={handleApplyPenalty}
               className="font-orbitron tracking-wide"
             >
-              <Zap className="w-4 h-4 fill-current" />
-              <span>Terapkan Penalti</span>
+              <Zap strokeWidth={1.75} className="w-3.5 h-3.5 fill-current" />
+              <span>Apply</span>
             </ActionButton>
           </div>
         </div>

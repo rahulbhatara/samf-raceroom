@@ -2,35 +2,36 @@ import React, { useEffect, useState } from "react";
 import { ChevronDown, ImageOff, X } from "lucide-react";
 
 /**
- * Shared Design Tokens & Style Constants (SAMC Race Control Dark Telemetry System)
+ * Shared High-Contrast HMI Design Primitives
+ * Flat surfaces separated by crisp 1px borders; zero blur/glow clutter.
  */
 export const INPUT_CLASS =
-  "w-full px-3 py-2 rounded-lg bg-[#161D29] border border-[#273244] text-xs text-[#F3F6FA] placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus-visible:ring-2 focus-visible:ring-amber-500/30 transition-colors disabled:opacity-50";
+  "w-full h-8 px-2.5 rounded-md bg-[#171C26] border border-[#2A3242] text-xs text-[#F1F5F9] placeholder:text-[#64748B] focus:outline-none focus:border-amber-500 focus-visible:ring-1 focus-visible:ring-amber-500/40 transition-colors disabled:opacity-45";
 
 export const SELECT_CLASS = `${INPUT_CLASS} cursor-pointer`;
 
-export const LABEL_CLASS = "block text-[11px] font-medium text-slate-400 mb-1.5";
+export const LABEL_CLASS = "block text-[11px] font-medium text-[#94A3B8] mb-1";
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "success" | "ghost";
 type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-amber-500 text-[#0A0D12] border-amber-400 hover:bg-amber-400 font-bold",
+    "bg-amber-500 text-[#090B0E] border-amber-400 hover:bg-amber-400 font-bold",
   secondary:
-    "bg-[#161D29] text-slate-200 border-[#273244] hover:bg-[#1C2534] hover:border-[#384760] hover:text-white",
+    "bg-[#171C26] text-[#E2E8F0] border-[#2A3242] hover:bg-[#1E2533] hover:border-[#3A455A] hover:text-white",
   danger:
-    "bg-red-500/15 text-red-300 border-red-500/40 hover:bg-red-500/25 hover:text-red-200",
+    "bg-red-500/10 text-red-400 border-red-500/35 hover:bg-red-500/20 hover:border-red-500/50 hover:text-red-300",
   success:
-    "bg-emerald-500 text-[#0A0D12] border-emerald-400 hover:bg-emerald-400 font-bold",
+    "bg-emerald-500 text-[#090B0E] border-emerald-400 hover:bg-emerald-400 font-bold",
   ghost:
-    "bg-transparent text-slate-400 border-transparent hover:bg-[#161D29] hover:text-slate-100",
+    "bg-transparent text-[#94A3B8] border-transparent hover:bg-[#171C26] hover:text-[#F1F5F9]",
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 px-2.5 text-[11px] gap-1.5 rounded-lg",
-  md: "h-9 px-3.5 text-xs gap-2 rounded-lg",
-  lg: "h-10 px-4 text-xs gap-2 rounded-lg",
+  sm: "h-7 px-2.5 text-[11px] gap-1.5 rounded-md",
+  md: "h-8 px-3 text-xs gap-1.5 rounded-md",
+  lg: "h-9 px-3.5 text-xs gap-2 rounded-md",
 };
 
 export interface ActionButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -50,7 +51,51 @@ export const ActionButton: React.FC<ActionButtonProps> = ({
 }) => (
   <button
     type={type}
-    className={`inline-flex items-center justify-center whitespace-nowrap shrink-0 border font-medium transition-colors duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${fullWidth ? "w-full" : ""} ${className}`}
+    className={`inline-flex items-center justify-center whitespace-nowrap shrink-0 border font-medium transition-colors duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${fullWidth ? "w-full" : ""} ${className}`}
+    {...rest}
+  >
+    {children}
+  </button>
+);
+
+export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  variant?: "default" | "danger" | "active" | "ghost";
+  size?: "xs" | "sm" | "md";
+}
+
+const ICON_BUTTON_SIZES: Record<NonNullable<IconButtonProps["size"]>, string> = {
+  xs: "w-6 h-6",
+  sm: "w-7 h-7",
+  md: "w-8 h-8",
+};
+
+const ICON_BUTTON_VARIANTS: Record<NonNullable<IconButtonProps["variant"]>, string> = {
+  default:
+    "bg-[#171C26] text-[#94A3B8] border-[#2A3242] hover:text-[#F1F5F9] hover:bg-[#1E2533] hover:border-[#3A455A]",
+  active:
+    "bg-amber-500/15 text-amber-400 border-amber-500/45 hover:bg-amber-500/20",
+  danger:
+    "bg-transparent text-[#94A3B8] border-transparent hover:text-red-400 hover:bg-red-500/15 hover:border-red-500/35",
+  ghost:
+    "bg-transparent text-[#94A3B8] border-transparent hover:text-[#F1F5F9] hover:bg-[#171C26]",
+};
+
+export const IconButton: React.FC<IconButtonProps> = ({
+  label,
+  title,
+  variant = "ghost",
+  size = "sm",
+  className = "",
+  type = "button",
+  children,
+  ...rest
+}) => (
+  <button
+    type={type}
+    aria-label={label}
+    title={title ?? label}
+    className={`inline-flex items-center justify-center shrink-0 rounded-md border transition-colors duration-150 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${ICON_BUTTON_SIZES[size]} ${ICON_BUTTON_VARIANTS[variant]} ${className}`}
     {...rest}
   >
     {children}
@@ -80,27 +125,27 @@ export const PanelCard: React.FC<PanelCardProps> = ({
 }) => (
   <section
     data-testid={testId}
-    className={`bg-[#11161F] border border-[#1E2736] rounded-xl flex flex-col ${className}`}
+    className={`bg-[#11151C] border border-[#1E2430] rounded-lg flex flex-col ${className}`}
   >
     {(title || headerRight) && (
-      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1E2736] shrink-0">
+      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 border-b border-[#1E2430] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          {icon && <span className="text-slate-400 shrink-0">{icon}</span>}
+          {icon && <span className="text-[#64748B] shrink-0">{icon}</span>}
           <div className="min-w-0">
             {title && (
-              <h2 className="font-orbitron font-bold text-xs tracking-wide text-[#F3F6FA] truncate">
+              <h2 className="font-orbitron font-bold text-xs tracking-wide text-[#F1F5F9] truncate">
                 {title}
               </h2>
             )}
             {subtitle && (
-              <p className="text-[11px] text-slate-400 truncate mt-0.5">{subtitle}</p>
+              <p className="text-[11px] text-[#64748B] truncate mt-0.5">{subtitle}</p>
             )}
           </div>
         </div>
-        {headerRight && <div className="flex items-center gap-2 shrink-0">{headerRight}</div>}
+        {headerRight && <div className="flex items-center gap-1.5 shrink-0">{headerRight}</div>}
       </div>
     )}
-    <div className={`p-4 flex-1 flex flex-col ${bodyClassName}`}>{children}</div>
+    <div className={`p-3.5 flex-1 flex flex-col ${bodyClassName}`}>{children}</div>
   </section>
 );
 
@@ -122,18 +167,18 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   className = "",
 }) => (
   <div
-    className={`w-full flex flex-col items-center justify-center text-center rounded-xl border border-dashed border-[#273244] bg-[#0E131B]/70 ${
-      compact ? "py-6 px-4 gap-2" : "py-10 px-6 gap-2.5"
+    className={`w-full flex flex-col items-center justify-center text-center rounded-md border border-dashed border-[#2A3242] bg-[#0D1015] ${
+      compact ? "py-5 px-4 gap-2" : "py-8 px-5 gap-2"
     } ${className}`}
   >
-    <div className="w-10 h-10 rounded-lg bg-[#161D29] border border-[#273244] flex items-center justify-center text-slate-400">
+    <div className="w-8 h-8 rounded-md bg-[#171C26] border border-[#2A3242] flex items-center justify-center text-[#64748B]">
       {icon}
     </div>
-    <div className="space-y-1 max-w-xs">
-      <p className="text-xs font-semibold text-slate-200">{title}</p>
-      {description && <p className="text-[11px] text-slate-400 leading-relaxed">{description}</p>}
+    <div className="space-y-0.5 max-w-xs">
+      <p className="text-xs font-medium text-[#CBD5E1]">{title}</p>
+      {description && <p className="text-[11px] text-[#64748B]">{description}</p>}
     </div>
-    {action && <div className="pt-1.5">{action}</div>}
+    {action && <div className="pt-1">{action}</div>}
   </div>
 );
 
@@ -154,24 +199,25 @@ export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
 }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className={`rounded-lg border border-[#1E2736] bg-[#0E131B]/60 ${className}`}>
+    <div className={`rounded-md border border-[#1E2430] bg-[#0D1015] ${className}`}>
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#161D29]/60 transition-colors rounded-lg"
+        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#171C26] transition-colors rounded-md"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-semibold text-slate-200 truncate">{title}</span>
-          {summary && <span className="text-[11px] text-slate-500 truncate">{summary}</span>}
+          <span className="text-xs font-medium text-[#E2E8F0] truncate">{title}</span>
+          {summary && <span className="text-[11px] font-mono text-[#64748B] truncate">{summary}</span>}
         </div>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-150 ${
+          strokeWidth={1.75}
+          className={`w-3.5 h-3.5 text-[#64748B] shrink-0 transition-transform duration-150 ${
             open ? "rotate-180" : ""
           }`}
         />
       </button>
-      {open && <div className="px-3 pb-3 pt-1 border-t border-[#1E2736]">{children}</div>}
+      {open && <div className="px-3 pb-3 pt-2 border-t border-[#1E2430]">{children}</div>}
     </div>
   );
 };
@@ -197,31 +243,26 @@ export const ModalShell: React.FC<ModalShellProps> = ({
     data-testid={testId}
     role="dialog"
     aria-modal="true"
-    className="fixed inset-0 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in"
+    className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50 animate-fade-in"
     onClick={(e) => {
       if (e.target === e.currentTarget) onClose();
     }}
   >
     <div
-      className={`w-full ${maxWidthClass} bg-[#11161F] border border-[#2C384D] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]`}
+      className={`w-full ${maxWidthClass} bg-[#11151C] border border-[#2A3242] rounded-lg overflow-hidden flex flex-col max-h-[90vh]`}
     >
-      <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#1E2736] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#1E2430] bg-[#0D1015] shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
           {icon && <span className="text-amber-400 shrink-0">{icon}</span>}
-          <h2 className="font-orbitron font-bold text-sm text-[#F3F6FA] tracking-wide truncate">
+          <h2 className="font-orbitron font-bold text-xs text-[#F1F5F9] tracking-wide truncate">
             {title}
           </h2>
         </div>
-        <button
-          type="button"
-          aria-label="Tutup dialog"
-          onClick={onClose}
-          className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#161D29] transition-colors cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <IconButton label="Close dialog" onClick={onClose}>
+          <X strokeWidth={1.75} className="w-4 h-4" />
+        </IconButton>
       </div>
-      <div className="p-5 overflow-y-auto">{children}</div>
+      <div className="p-4 overflow-y-auto">{children}</div>
     </div>
   </div>
 );
@@ -240,7 +281,7 @@ export interface SafeImageProps {
  * Resilient image component:
  * 1. Tries `src` with referrerPolicy="no-referrer".
  * 2. On error, falls back to local `fallbackSrc` (if provided and different).
- * 3. If both fail or `src` is empty without `fallbackSrc`, renders a clean styled frame (never a broken <img>).
+ * 3. If both fail or `src` is empty without `fallbackSrc`, renders a clean styled frame.
  */
 export const SafeImage: React.FC<SafeImageProps> = ({
   src,
@@ -266,9 +307,9 @@ export const SafeImage: React.FC<SafeImageProps> = ({
       <div
         data-testid={testId}
         aria-label={alt}
-        className={`flex flex-col items-center justify-center gap-1 bg-[#161D29] text-slate-500 text-[10px] font-medium select-none ${fallbackClassName || className}`}
+        className={`flex flex-col items-center justify-center gap-1 bg-[#171C26] text-[#64748B] text-[10px] font-medium select-none ${fallbackClassName || className}`}
       >
-        <ImageOff className="w-4 h-4 text-slate-500 shrink-0" />
+        <ImageOff strokeWidth={1.75} className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
         {fallbackLabel && <span className="truncate max-w-full px-1">{fallbackLabel}</span>}
       </div>
     );

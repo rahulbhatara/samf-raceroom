@@ -14,10 +14,10 @@ export function requestConfirmation(config: ConfirmModalConfig): void {
  */
 export function requestLogout(): void {
   requestConfirmation({
-    title: "Keluar dari Sesi?",
-    message: "Apakah Anda yakin ingin keluar dari panel kendali balap?",
-    confirmText: "Keluar",
-    cancelText: "Batal",
+    title: "Sign Out",
+    message: "End the current control session?",
+    confirmText: "Sign Out",
+    cancelText: "Cancel",
     variant: "warning",
     onConfirm: async () => {
       try {

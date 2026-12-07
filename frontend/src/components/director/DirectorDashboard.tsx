@@ -7,15 +7,15 @@ import { requestConfirmation, requestLogout } from "../../utils/dialog";
 import { sanitizeImageUrl } from "../../utils/telemetry";
 import type { SponsorBannerData } from "../obs/obsTypes";
 import { AppTopBar } from "../layout/AppTopBar";
-import { ActionButton } from "../ui/Primitives";
+import { ActionButton, IconButton } from "../ui/Primitives";
 import { DirectorLiveControls, type DirectorDriverItem } from "./DirectorLiveControls";
 import { DirectorStartingGridPanel } from "./DirectorStartingGridPanel";
 import { DirectorSponsorsPanel } from "./DirectorSponsorsPanel";
 
 const RACE_STATE_MAP = {
-  Racing: { label: "Balapan", tone: "green" as const },
-  Finished: { label: "Selesai", tone: "red" as const },
-  PreRace: { label: "Pra-Balap", tone: "amber" as const },
+  Racing: { label: "Racing", tone: "green" as const },
+  Finished: { label: "Finished", tone: "red" as const },
+  PreRace: { label: "Pre-Race", tone: "amber" as const },
 };
 
 export const DirectorDashboard: React.FC = () => {
@@ -125,7 +125,7 @@ export const DirectorDashboard: React.FC = () => {
     if (sessionMode === "endurance" && Array.isArray(enduranceState?.cars) && enduranceState.cars.length > 0) {
       return enduranceState.cars.map((c: any) => ({
         number: c.car_number,
-        name: c.active_driver || c.team_name || `Mobil #${c.car_number}`,
+        name: c.active_driver || c.team_name || `Car #${c.car_number}`,
         team: c.team_name,
         color: c.color || "#F59E0B",
       }));
@@ -144,11 +144,11 @@ export const DirectorDashboard: React.FC = () => {
       await api.setGraphicsActive(nextState);
       setGraphicsActive(nextState);
       addToast(
-        nextState ? "Grafis overlay siaran diaktifkan." : "Mode Clean Feed aktif (grafis disembunyikan).",
+        nextState ? "Overlay active" : "Clean Feed enabled",
         "info"
       );
     } catch {
-      addToast("Gagal memperbarui status grafis siaran.", "error");
+      addToast("Failed to toggle overlay", "error");
     }
   };
 
@@ -156,9 +156,9 @@ export const DirectorDashboard: React.FC = () => {
     try {
       await api.setBroadcastFocus(null);
       setBroadcastFocus(null);
-      addToast("Mode sutradara otomatis dilanjutkan.", "success");
+      addToast("Auto director resumed", "success");
     } catch {
-      addToast("Gagal melanjutkan mode sutradara otomatis.", "error");
+      addToast("Failed to resume auto director", "error");
     }
   };
 
@@ -166,9 +166,9 @@ export const DirectorDashboard: React.FC = () => {
     try {
       await api.setBroadcastFocus(carNumber);
       setBroadcastFocus(carNumber);
-      addToast(`Fokus telemetri dikunci ke mobil #${carNumber}.`, "info");
+      addToast(`Focus locked to #${carNumber}`, "info");
     } catch {
-      addToast(`Gagal mengunci fokus ke mobil #${carNumber}.`, "error");
+      addToast(`Failed to focus #${carNumber}`, "error");
     }
   };
 
@@ -177,29 +177,26 @@ export const DirectorDashboard: React.FC = () => {
     try {
       await api.setBroadcastGrid(nextState);
       setShowGrid(nextState);
-      addToast(
-        nextState ? "Starting Grid tayang di overlay OBS." : "Starting Grid disembunyikan.",
-        "info"
-      );
+      addToast(nextState ? "Starting Grid on air" : "Starting Grid hidden", "info");
     } catch {
-      addToast("Gagal mengubah status Starting Grid.", "error");
+      addToast("Failed to toggle Starting Grid", "error");
     }
   };
 
   const handleSaveGridTitle = async () => {
     if (isUploadingTitleImage) {
-      addToast("Tunggu proses unggah gambar judul selesai.", "warning");
+      addToast("Wait for upload to finish", "warning");
       return;
     }
     const title = (gridTitleDraft ?? gridTitle).trim() || "STARTING GRID";
     const rawImageUrl = (gridTitleImageDraft ?? gridTitleImage ?? "").trim();
     if (rawImageUrl.startsWith("blob:")) {
-      addToast("Unggahan gambar judul belum selesai atau gagal.", "warning");
+      addToast("Image upload incomplete", "warning");
       return;
     }
     const imageUrl = rawImageUrl ? sanitizeImageUrl(rawImageUrl) : "";
     if (rawImageUrl && !imageUrl) {
-      addToast("URL gambar judul tidak valid.", "warning");
+      addToast("Invalid image URL", "warning");
       return;
     }
     setSavingTitle(true);
@@ -209,9 +206,9 @@ export const DirectorDashboard: React.FC = () => {
       setGridTitleImage(res?.grid_title_image ?? imageUrl);
       setGridTitleDraft(null);
       setGridTitleImageDraft(null);
-      addToast(`Judul Starting Grid disimpan: ${title}`, "success");
+      addToast(`Grid title saved: ${title}`, "success");
     } catch {
-      addToast("Gagal menyimpan judul Starting Grid.", "error");
+      addToast("Failed to save grid title", "error");
     } finally {
       setSavingTitle(false);
     }
@@ -232,16 +229,17 @@ export const DirectorDashboard: React.FC = () => {
       if (res && res.url) {
         revokeBlobRef(titleBlobUrlRef);
         setGridTitleImageDraft(res.url);
-        addToast("Gambar judul grid berhasil diunggah.", "success");
+        addToast("Grid logo uploaded", "success");
       } else {
         revokeBlobRef(titleBlobUrlRef);
         setGridTitleImageDraft(null);
-        addToast("Gagal mengunggah gambar judul grid.", "error");
+        addToast("Logo upload failed", "error");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       revokeBlobRef(titleBlobUrlRef);
       setGridTitleImageDraft(null);
-      addToast(err.message || "Gagal mengunggah gambar judul grid.", "error");
+      const msg = err instanceof Error ? err.message : "Logo upload failed";
+      addToast(msg, "error");
     } finally {
       setIsUploadingTitleImage(false);
       e.target.value = "";
@@ -271,16 +269,17 @@ export const DirectorDashboard: React.FC = () => {
         revokeBlobRef(sponsorBlobUrlRef);
         setSponsorLogoUrl(res.url);
         setPreviewImage(res.url);
-        addToast("Banner 18:5 berhasil diunggah.", "success");
+        addToast("Banner uploaded", "success");
       } else {
         revokeBlobRef(sponsorBlobUrlRef);
         setPreviewImage(null);
-        addToast("Gagal mengunggah gambar banner.", "error");
+        addToast("Banner upload failed", "error");
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       revokeBlobRef(sponsorBlobUrlRef);
       setPreviewImage(null);
-      addToast(err.message || "Gagal mengunggah gambar banner.", "error");
+      const msg = err instanceof Error ? err.message : "Banner upload failed";
+      addToast(msg, "error");
     } finally {
       setIsUploading(false);
       e.target.value = "";
@@ -290,10 +289,10 @@ export const DirectorDashboard: React.FC = () => {
   const handleSaveSponsor = async () => {
     const cleanUrl = sanitizeImageUrl(sponsorLogoUrl);
     if (!cleanUrl) {
-      addToast("Unggah file banner atau isi URL gambar yang valid.", "warning");
+      addToast("Upload a banner or enter a valid URL", "warning");
       return;
     }
-    const name = sponsorName.trim() || "BANNER SPONSOR";
+    const name = sponsorName.trim() || "SPONSOR BANNER";
 
     try {
       setIsSavingSponsor(true);
@@ -307,7 +306,7 @@ export const DirectorDashboard: React.FC = () => {
       formData.append("is_active", "true");
 
       await api.addSponsor(formData);
-      addToast(`Banner sponsor '${name}' berhasil ditambahkan.`, "success");
+      addToast(`Banner "${name}" added`, "success");
 
       revokeBlobRef(sponsorBlobUrlRef);
       setSponsorName("");
@@ -319,8 +318,9 @@ export const DirectorDashboard: React.FC = () => {
       if (fileInputRef.current) fileInputRef.current.value = "";
 
       await fetchSponsors();
-    } catch (err: any) {
-      addToast(err.message || "Gagal menyimpan banner sponsor.", "error");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save banner";
+      addToast(msg, "error");
     } finally {
       setIsSavingSponsor(false);
     }
@@ -335,28 +335,28 @@ export const DirectorDashboard: React.FC = () => {
       formData.append("sponsor_id", String(s.id));
       formData.append("is_active", String(nextActive));
       await api.updateSponsor(formData);
-      addToast(`Status banner '${s.name}' diperbarui.`, "info");
+      addToast(`Banner "${s.name}" ${nextActive ? "enabled" : "disabled"}`, "info");
       await fetchSponsors();
     } catch {
-      addToast("Gagal memperbarui status banner.", "error");
+      addToast("Failed to update banner", "error");
     }
   };
 
   const handleDeleteSponsor = (s: SponsorBannerData) => {
     if (!s.id) return;
     requestConfirmation({
-      title: `Hapus Banner '${s.name}'?`,
-      message: `Hapus banner sponsor '${s.name}' dari rotasi siaran?`,
-      confirmText: "Hapus",
-      cancelText: "Batal",
+      title: `Delete "${s.name}"?`,
+      message: `Remove sponsor banner "${s.name}" from rotation?`,
+      confirmText: "Delete",
+      cancelText: "Cancel",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.deleteSponsor(s.id!);
-          addToast(`Banner '${s.name}' dihapus.`, "success");
+          addToast(`Banner "${s.name}" deleted`, "success");
           await fetchSponsors();
         } catch {
-          addToast("Gagal menghapus banner sponsor.", "error");
+          addToast("Failed to delete banner", "error");
         }
       },
     });
@@ -390,7 +390,7 @@ export const DirectorDashboard: React.FC = () => {
       await Promise.all(updates);
       await fetchSponsors();
     } catch {
-      addToast("Gagal mengubah urutan sponsor.", "error");
+      addToast("Failed to reorder banners", "error");
     }
   };
 
@@ -401,7 +401,7 @@ export const DirectorDashboard: React.FC = () => {
       .writeText(fullUrl)
       .then(() => {
         setCopiedUrl(true);
-        addToast("URL overlay OBS berhasil disalin.", "info");
+        addToast("OBS overlay URL copied", "info");
         if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
         copiedTimerRef.current = setTimeout(() => {
           copiedTimerRef.current = null;
@@ -409,7 +409,7 @@ export const DirectorDashboard: React.FC = () => {
         }, 2000);
       })
       .catch(() => {
-        addToast("Gagal menyalin URL OBS.", "error");
+        addToast("Clipboard copy failed", "error");
       });
   };
 
@@ -431,7 +431,7 @@ export const DirectorDashboard: React.FC = () => {
   return (
     <div
       data-testid="director-dashboard-root"
-      className="bg-[#0A0D12] min-h-screen text-[#F3F6FA] flex flex-col font-sans selection:bg-amber-500 selection:text-black"
+      className="bg-[#090B0E] min-h-screen text-[#F1F5F9] flex flex-col font-sans selection:bg-amber-500 selection:text-black"
     >
       <AppTopBar
         activeView="director"
@@ -449,10 +449,11 @@ export const DirectorDashboard: React.FC = () => {
               href="/obs"
               target="_blank"
               rel="noreferrer"
-              className="h-8 px-2.5 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 bg-[#161D29] text-slate-200 hover:text-white hover:bg-[#1C2534] border border-[#273244] inline-flex items-center gap-1.5 transition-colors"
+              title="Open OBS Browser Source (/obs)"
+              className="h-7 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 bg-[#171C26] text-slate-200 hover:text-white hover:bg-[#1E2533] border border-[#2A3242] inline-flex items-center gap-1.5 transition-colors"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-              <span>Buka /obs</span>
+              <ExternalLink className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+              <span>/obs</span>
             </a>
 
             <ActionButton
@@ -460,14 +461,14 @@ export const DirectorDashboard: React.FC = () => {
               variant="secondary"
               size="sm"
               onClick={handleCopyObsUrl}
-              title="Salin URL Browser Source OBS"
+              title="Copy OBS Browser Source URL"
             >
               {copiedUrl ? (
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <Check className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.75} />
               ) : (
-                <Copy className="w-3.5 h-3.5 text-amber-400" />
+                <Copy className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
               )}
-              <span className="hidden sm:inline">{copiedUrl ? "Tersalin" : "Salin URL OBS"}</span>
+              <span className="hidden sm:inline">{copiedUrl ? "Copied" : "Copy URL"}</span>
             </ActionButton>
 
             <ActionButton
@@ -477,27 +478,25 @@ export const DirectorDashboard: React.FC = () => {
               onClick={handleGoToDashboard}
               className="md:hidden"
             >
-              <LayoutDashboard className="w-3.5 h-3.5" />
-              <span>Kendali</span>
+              <LayoutDashboard className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Control</span>
             </ActionButton>
 
-            <ActionButton
-              data-testid="logout-btn"
-              variant="ghost"
+            <IconButton
               size="sm"
+              variant="danger"
+              label="Sign out"
+              data-testid="logout-btn"
               onClick={requestLogout}
-              aria-label="Keluar"
-              title="Keluar"
-              className="px-2 text-slate-400 hover:text-red-400 hover:bg-red-500/10"
             >
-              <LogOut className="w-3.5 h-3.5" />
-            </ActionButton>
+              <LogOut className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </IconButton>
           </div>
         }
       />
 
-      <main className="p-4 sm:p-6 flex-1 flex flex-col gap-5 max-w-[1440px] w-full mx-auto">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <main className="p-3.5 sm:p-5 flex-1 flex flex-col gap-3.5 max-w-[1440px] w-full mx-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
           <div className="lg:col-span-6 flex flex-col">
             <DirectorLiveControls
               graphicsActive={graphicsActive}
@@ -509,7 +508,7 @@ export const DirectorDashboard: React.FC = () => {
             />
           </div>
 
-          <div className="lg:col-span-6 flex flex-col gap-4">
+          <div className="lg:col-span-6 flex flex-col gap-3.5">
             <DirectorStartingGridPanel
               showGrid={showGrid}
               gridTitleValue={gridTitleDraft ?? gridTitle}

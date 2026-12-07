@@ -49,44 +49,39 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
   onSelectCar,
 }) => (
   <PanelCard
-    title="Klasemen Balap Langsung"
-    subtitle="Klik baris pembalap untuk memantau telemetri kokpit"
-    icon={<Activity className="w-4 h-4" />}
+    title="Live Standings"
+    icon={<Activity className="w-4 h-4" strokeWidth={1.75} />}
     headerRight={
-      <span className="text-xs font-mono text-slate-400 tabular-nums">
-        {cars.length} mobil
+      <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+        {cars.length} cars
       </span>
     }
     bodyClassName="p-0"
   >
     {cars.length === 0 ? (
-      <div className="p-6">
+      <div className="p-5">
         <EmptyState
-          icon={<Radio className="w-5 h-5" />}
-          title={
-            wsConnected
-              ? "Menunggu pembalap memasuki lintasan"
-              : "Menghubungkan ke aliran telemetri langsung..."
-          }
-          description="Klasemen posisi, jarak antar mobil (GAP), dan catatan waktu lap akan diperbarui secara otomatis saat sesi balap berjalan."
+          compact
+          icon={<Radio className="w-5 h-5" strokeWidth={1.75} />}
+          title={wsConnected ? "Waiting for cars" : "Connecting..."}
         />
       </div>
     ) : (
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs tabular-nums">
-          <thead className="bg-[#0E131B] text-slate-400 text-[11px] font-medium border-b border-[#1E2736]">
+          <thead className="bg-[#0D1015] text-slate-400 text-[11px] font-medium border-b border-[#1E2430]">
             <tr>
-              <th className="py-2.5 px-3">POS</th>
-              <th className="py-2.5 px-2.5">#</th>
-              <th className="py-2.5 px-3">Pembalap / Tim</th>
-              <th className="py-2.5 px-3 text-right">Kecepatan</th>
-              <th className="py-2.5 px-2.5 text-center">Gigi</th>
-              <th className="py-2.5 px-3 text-right">GAP</th>
-              <th className="py-2.5 px-3 text-right">Lap Terakhir</th>
-              <th className="py-2.5 px-3 text-right">Status</th>
+              <th className="py-2 px-3">POS</th>
+              <th className="py-2 px-2">#</th>
+              <th className="py-2 px-3">Driver / Team</th>
+              <th className="py-2 px-3 text-right">Speed</th>
+              <th className="py-2 px-2 text-center">Gear</th>
+              <th className="py-2 px-3 text-right">Gap</th>
+              <th className="py-2 px-3 text-right">Last Lap</th>
+              <th className="py-2 px-3 text-right">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#1E2736]">
+          <tbody className="divide-y divide-[#1E2430]">
             {cars.map((car) => {
               const isFocused = focusedCarNumber === car.number;
               const isLeader = car.position === 1;
@@ -98,10 +93,10 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                   className={`transition-colors cursor-pointer ${
                     isFocused
                       ? "bg-amber-500/10"
-                      : "hover:bg-[#161D29]"
+                      : "hover:bg-[#171C26]"
                   }`}
                 >
-                  <td className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                  <td className="py-2 px-3 font-mono font-bold whitespace-nowrap">
                     <span className={isLeader ? "text-amber-400" : "text-slate-200"}>
                       P{car.position}
                     </span>
@@ -116,7 +111,7 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                     ) : null}
                   </td>
 
-                  <td className="py-2.5 px-2.5 whitespace-nowrap">
+                  <td className="py-2 px-2 whitespace-nowrap">
                     <span className="inline-flex items-center gap-1.5 font-mono font-bold text-slate-100">
                       <span
                         className="w-2 h-2 rounded-full shrink-0"
@@ -126,10 +121,10 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                     </span>
                   </td>
 
-                  <td className="py-2.5 px-3">
+                  <td className="py-2 px-3">
                     <div className="flex items-center gap-2 min-w-0">
                       {car.logoUrl && (
-                        <div className="w-5 h-5 rounded bg-[#0E131B] border border-[#273244] p-0.5 flex items-center justify-center shrink-0">
+                        <div className="w-5 h-5 rounded bg-[#090B0E] border border-[#2A3242] p-0.5 flex items-center justify-center shrink-0">
                           <SafeImage
                             src={car.logoUrl}
                             fallbackSrc={CDN_ICONS.DEFAULT_LOGO}
@@ -139,7 +134,7 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="font-f1-bold text-xs text-[#F3F6FA] uppercase truncate">
+                        <div className="font-f1-bold text-xs text-[#F1F5F9] uppercase truncate">
                           {formatF1Name(car.name)}
                         </div>
                         {car.team && (
@@ -151,32 +146,32 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                     </div>
                   </td>
 
-                  <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-100 whitespace-nowrap">
+                  <td className="py-2 px-3 text-right font-mono font-semibold text-slate-100 whitespace-nowrap">
                     {speedUnit === "mph" ? car.speedMph : car.speed}{" "}
                     <span className="text-[10px] text-slate-500 uppercase">{speedUnit}</span>
                   </td>
 
-                  <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
-                    <span className="inline-block min-w-6 px-1.5 py-0.5 rounded bg-[#161D29] border border-[#273244] text-amber-400 font-mono font-bold text-[11px]">
+                  <td className="py-2 px-2 text-center whitespace-nowrap">
+                    <span className="inline-block min-w-6 px-1.5 py-0.5 rounded bg-[#171C26] border border-[#2A3242] text-amber-400 font-mono font-bold text-[11px]">
                       {car.gear}
                     </span>
                   </td>
 
-                  <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                  <td className="py-2 px-3 text-right font-mono whitespace-nowrap">
                     <span className={isLeader ? "text-amber-400 font-bold" : "text-slate-300"}>
                       {isLeader
-                        ? "PEMIMPIN"
+                        ? "LDR"
                         : car.lapsBehindLeader >= 1
                           ? `+${car.lapsBehindLeader}L`
                           : `+${car.timeDiff.toFixed(1)}s`}
                     </span>
                   </td>
 
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-300 whitespace-nowrap">
+                  <td className="py-2 px-3 text-right font-mono text-slate-300 whitespace-nowrap">
                     {car.lastLap ? formatLapTime(car.lastLap) : "--:--.---"}
                   </td>
 
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap font-mono text-[11px]">
+                  <td className="py-2 px-3 text-right whitespace-nowrap font-mono text-[11px]">
                     {car.inPit ? (
                       <span className="text-amber-400 font-bold">PIT</span>
                     ) : car.isFinished ? (

@@ -148,7 +148,7 @@ export const api = {
 
   // Race Session
   uploadTrackDef: (jsonStr: string) =>
-    postJson("/api/race/upload_trackdef", jsonStr, "Gagal upload track definition"),
+    postJson("/api/race/upload_trackdef", jsonStr, "Track upload failed"),
   getTrackDef: () => getJson("/api/race/trackdef"),
   setGrid: () => postForm("/api/race/set_grid"),
   restartRace: () => postForm("/api/race/restart"),
@@ -180,36 +180,36 @@ export const api = {
   // WEC Endurance
   getEnduranceCars: () => getJson("/api/endurance/cars"),
   addEnduranceCar: (car: EnduranceCarInput & { team_name: string; car_class: string; driver_1: string }) =>
-    postJson("/api/endurance/cars/add", car, "Gagal menambahkan mobil WEC"),
+    postJson("/api/endurance/cars/add", car, "Failed to add WEC car"),
   updateEnduranceCar: (car: EnduranceCarInput) =>
-    postJson("/api/endurance/cars/update", car, "Gagal memperbarui mobil WEC"),
+    postJson("/api/endurance/cars/update", car, "Failed to update WEC car"),
   deleteEnduranceCar: (car_number: number) =>
-    postJson("/api/endurance/cars/delete", { car_number }, "Gagal menghapus mobil WEC"),
+    postJson("/api/endurance/cars/delete", { car_number }, "Failed to delete WEC car"),
   clearEnduranceCars: () => postForm("/api/endurance/cars/clear"),
   manualSwap: (car_number: number, driver_name: string) =>
-    postJson("/api/endurance/swap", { car_number, driver_name }, "Gagal swap pembalap"),
+    postJson("/api/endurance/swap", { car_number, driver_name }, "Driver swap failed"),
   setSessionMode: (mode: "sprint" | "qualifying" | "endurance") =>
-    postJson("/api/endurance/set_session", { mode }, "Gagal mengubah mode sesi"),
+    postJson("/api/endurance/set_session", { mode }, "Mode switch failed"),
 
   // Teams Management
   getTeams: (): Promise<TeamItem[]> => getJson("/api/teams"),
   addTeam: (formData: FormData): Promise<{ status: string; message: string; team: TeamItem }> =>
-    postMultipart("/api/teams/add", formData, "Gagal menambahkan tim"),
+    postMultipart("/api/teams/add", formData, "Failed to add team"),
   updateTeam: (formData: FormData): Promise<{ status: string; message: string }> =>
-    postMultipart("/api/teams/update", formData, "Gagal memperbarui tim"),
+    postMultipart("/api/teams/update", formData, "Failed to update team"),
   deleteTeam: (teamId: number): Promise<{ status: string; message: string }> =>
-    postJson("/api/teams/delete", { team_id: teamId }, "Gagal menghapus tim"),
+    postJson("/api/teams/delete", { team_id: teamId }, "Failed to delete team"),
 
   // Sponsor Banners (18:5) Management
   getSponsors: (): Promise<SponsorBannerData[]> => getJson("/api/sponsors"),
   addSponsor: (formData: FormData): Promise<{ status: string; message: string; sponsor: SponsorBannerData }> =>
-    postMultipart("/api/sponsors/add", formData, "Gagal menambahkan sponsor"),
+    postMultipart("/api/sponsors/add", formData, "Failed to add sponsor"),
   updateSponsor: (formData: FormData): Promise<{ status: string; message: string; sponsor?: SponsorBannerData }> =>
-    postMultipart("/api/sponsors/update", formData, "Gagal memperbarui sponsor"),
+    postMultipart("/api/sponsors/update", formData, "Failed to update sponsor"),
   deleteSponsor: (sponsorId: number): Promise<{ status: string; message: string }> =>
-    postForm("/api/sponsors/delete", { sponsor_id: sponsorId }, "Gagal menghapus sponsor"),
+    postForm("/api/sponsors/delete", { sponsor_id: sponsorId }, "Failed to delete sponsor"),
   uploadSponsorImage: (formData: FormData): Promise<{ status: string; url: string; filename: string }> =>
-    postMultipart("/api/sponsors/upload", formData, "Gagal upload gambar banner sponsor"),
+    postMultipart("/api/sponsors/upload", formData, "Banner upload failed"),
 };
 
 export interface TeamItem {

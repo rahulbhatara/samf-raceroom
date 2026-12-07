@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Dices, Ticket, Copy, Check, CheckCircle2 } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
-import { ActionButton, INPUT_CLASS, LABEL_CLASS, ModalShell } from "../ui/Primitives";
+import { ActionButton, IconButton, INPUT_CLASS, LABEL_CLASS, ModalShell } from "../ui/Primitives";
 
 export const AddSpectatorModal: React.FC = () => {
   const activeModal = useRaceStore((s) => s.activeModal);
@@ -54,14 +54,14 @@ export const AddSpectatorModal: React.FC = () => {
       if (res.success) {
         const generated = res.ticket?.token || token.trim() || "SAMC-TICKET";
         setCreatedToken(generated);
-        addToast(`Tiket penonton berhasil dibuat: ${generated}`, "success");
+        addToast(`Ticket created: ${generated}`, "success");
         const updated = await api.getSpectators();
         setSpectators(updated);
       } else {
-        addToast(res.status || "Gagal membuat tiket penonton", "error");
+        addToast(res.status || "Failed to create ticket", "error");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal membuat tiket penonton";
+      const msg = err instanceof Error ? err.message : "Failed to create ticket";
       addToast(msg, "error");
     } finally {
       setIsLoading(false);
@@ -73,7 +73,7 @@ export const AddSpectatorModal: React.FC = () => {
       .writeText(tokenText)
       .then(() => {
         setHasCopied(true);
-        addToast(`Token "${tokenText}" disalin ke clipboard`, "success");
+        addToast(`Copied "${tokenText}"`, "success");
         if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
         copyTimerRef.current = setTimeout(() => {
           copyTimerRef.current = null;
@@ -81,25 +81,25 @@ export const AddSpectatorModal: React.FC = () => {
         }, 2000);
       })
       .catch(() => {
-        addToast("Gagal menyalin token ke clipboard", "error");
+        addToast("Clipboard copy failed", "error");
       });
   };
 
   return (
     <ModalShell
       testId="add-spectator-modal"
-      title="Buat Tiket Penonton"
-      icon={<Ticket className="w-4 h-4" />}
+      title="New Ticket"
+      icon={<Ticket className="w-4 h-4" strokeWidth={1.75} />}
       onClose={handleClose}
     >
       {createdToken ? (
-        <div className="flex flex-col gap-4">
-          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center">
-            <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-semibold mb-1.5">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Tiket Berhasil Dibuat</span>
+        <div className="flex flex-col gap-3.5">
+          <div className="p-3.5 rounded-md bg-emerald-500/10 border border-emerald-500/30 text-center">
+            <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-semibold mb-1">
+              <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} />
+              <span>Ticket Created</span>
             </div>
-            <div className="text-lg font-mono font-bold text-white tracking-widest my-1 select-all tabular-nums">
+            <div className="text-lg font-mono font-bold text-white tracking-widest my-0.5 select-all tabular-nums">
               {createdToken}
             </div>
           </div>
@@ -114,29 +114,26 @@ export const AddSpectatorModal: React.FC = () => {
               className="flex-1"
             >
               {hasCopied ? (
-                <Check className="w-4 h-4 text-emerald-400" />
+                <Check className="w-4 h-4 text-emerald-400" strokeWidth={1.75} />
               ) : (
-                <Copy className="w-4 h-4 text-amber-400" />
+                <Copy className="w-4 h-4 text-amber-400" strokeWidth={1.75} />
               )}
-              <span>{hasCopied ? "Tersalin" : "Salin Token"}</span>
+              <span>{hasCopied ? "Copied" : "Copy"}</span>
             </ActionButton>
 
             <ActionButton variant="primary" size="md" onClick={handleClose}>
-              Selesai
+              Done
             </ActionButton>
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
           <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="spectator-token" className={`${LABEL_CLASS} mb-0`}>
-                Kode Token Kustom (Opsional)
-              </label>
-              <span className="text-[10px] text-slate-500">Kosongkan untuk kode acak</span>
-            </div>
+            <label htmlFor="spectator-token" className={LABEL_CLASS}>
+              Token (Optional)
+            </label>
 
-            <div className="flex gap-2">
+            <div className="flex gap-1.5">
               <input
                 id="spectator-token"
                 type="text"
@@ -146,22 +143,22 @@ export const AddSpectatorModal: React.FC = () => {
                 placeholder="SAMC-XXXXXX"
                 className={`${INPUT_CLASS} font-mono`}
               />
-              <ActionButton
-                variant="secondary"
+              <IconButton
                 size="md"
+                variant="default"
+                label="Random token"
                 data-testid="btn-generate-token"
                 onClick={handleRandomToken}
-                title="Buat kode acak"
+                className="text-amber-400 hover:text-amber-300"
               >
-                <Dices className="w-3.5 h-3.5 text-amber-400" />
-                <span>Acak</span>
-              </ActionButton>
+                <Dices className="w-4 h-4" strokeWidth={1.75} />
+              </IconButton>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#1E2736]">
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#1E2430]">
             <ActionButton variant="secondary" size="md" onClick={handleClose}>
-              Batal
+              Cancel
             </ActionButton>
 
             <ActionButton
@@ -171,8 +168,8 @@ export const AddSpectatorModal: React.FC = () => {
               disabled={isLoading}
               data-testid="btn-submit-spectator"
             >
-              <Ticket className="w-3.5 h-3.5" />
-              <span>{isLoading ? "Membuat..." : "Buat Tiket"}</span>
+              <Ticket className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>{isLoading ? "Creating..." : "Create"}</span>
             </ActionButton>
           </div>
         </form>

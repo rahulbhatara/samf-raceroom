@@ -1,6 +1,13 @@
 import React from "react";
 import { Grid, Save, Upload, Trash2, Radio } from "lucide-react";
-import { ActionButton, CollapsibleSection, INPUT_CLASS, PanelCard, SafeImage } from "../ui/Primitives";
+import {
+  ActionButton,
+  CollapsibleSection,
+  IconButton,
+  INPUT_CLASS,
+  PanelCard,
+  SafeImage,
+} from "../ui/Primitives";
 
 interface DirectorStartingGridPanelProps {
   showGrid: boolean;
@@ -35,20 +42,19 @@ export const DirectorStartingGridPanel: React.FC<DirectorStartingGridPanelProps>
 }) => (
   <PanelCard
     testId="panel-starting-grid"
-    title="Presentasi Starting Grid"
-    subtitle="Tampilkan susunan grid pra-balap dan rotasi sponsor di overlay OBS"
-    icon={<Grid className="w-4 h-4" />}
+    title="Starting Grid"
+    icon={<Grid className="w-4 h-4" strokeWidth={1.75} />}
     headerRight={
       <span
         data-testid="grid-status-badge"
-        className={`text-xs font-mono font-semibold ${
+        className={`text-[11px] font-mono font-semibold ${
           showGrid ? "text-amber-400" : "text-slate-500"
         }`}
       >
-        {showGrid ? "TAYANG (ON AIR)" : "SIAGA"}
+        {showGrid ? "ON AIR" : "STANDBY"}
       </span>
     }
-    bodyClassName="gap-4"
+    bodyClassName="gap-3"
   >
     {/* Primary Operator Switch */}
     <ActionButton
@@ -59,18 +65,18 @@ export const DirectorStartingGridPanel: React.FC<DirectorStartingGridPanelProps>
       onClick={onToggleGrid}
       className="font-orbitron tracking-wide"
     >
-      <Radio className="w-4 h-4" />
-      <span>{showGrid ? "Sembunyikan Starting Grid" : "Tayangkan Starting Grid"}</span>
+      <Radio className="w-4 h-4" strokeWidth={1.75} />
+      <span>{showGrid ? "Hide Grid" : "Show Grid"}</span>
     </ActionButton>
 
-    {/* Secondary Customization: Collapsible Title & Logo/Banner */}
+    {/* Secondary Customization: Collapsible Title & Logo */}
     <CollapsibleSection
-      title="Kustomisasi Judul & Logo Grid"
+      title="Title & Logo"
       summary={gridTitleValue || "STARTING GRID"}
       defaultOpen={false}
     >
-      <div className="flex flex-col gap-3 pt-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-2.5 pt-2">
+        <div className="flex items-center gap-1.5">
           <input
             data-testid="input-grid-title"
             type="text"
@@ -80,7 +86,7 @@ export const DirectorStartingGridPanel: React.FC<DirectorStartingGridPanelProps>
               if (e.key === "Enter") onSaveTitle();
             }}
             placeholder="STARTING GRID"
-            aria-label="Judul Starting Grid"
+            aria-label="Starting Grid title"
             className={`${INPUT_CLASS} flex-1 font-mono uppercase tracking-wider`}
           />
           <ActionButton
@@ -90,8 +96,8 @@ export const DirectorStartingGridPanel: React.FC<DirectorStartingGridPanelProps>
             onClick={onSaveTitle}
             disabled={savingTitle}
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>{savingTitle ? "Menyimpan..." : "Simpan"}</span>
+            <Save className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>{savingTitle ? "Saving..." : "Save"}</span>
           </ActionButton>
         </div>
 
@@ -106,14 +112,14 @@ export const DirectorStartingGridPanel: React.FC<DirectorStartingGridPanelProps>
             id="grid-title-image-upload-director"
           />
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <label
               htmlFor="grid-title-image-upload-director"
               data-testid="btn-upload-grid-title-image"
-              className="h-9 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer border border-dashed border-[#384760] hover:border-amber-500/60 bg-[#161D29] text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+              className="h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer border border-dashed border-[#3A455A] hover:border-amber-500/60 bg-[#171C26] text-slate-200 whitespace-nowrap shrink-0 transition-colors"
             >
-              <Upload className="w-3.5 h-3.5 text-amber-400" />
-              <span>{isUploadingTitleImage ? "Mengunggah..." : "Unggah Logo"}</span>
+              <Upload className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+              <span>{isUploadingTitleImage ? "Uploading..." : "Upload"}</span>
             </label>
 
             <input
@@ -124,40 +130,38 @@ export const DirectorStartingGridPanel: React.FC<DirectorStartingGridPanelProps>
               onKeyDown={(e) => {
                 if (e.key === "Enter") onSaveTitle();
               }}
-              placeholder="URL gambar opsional"
-              aria-label="URL gambar judul grid"
+              placeholder="Optional image URL"
+              aria-label="Grid logo image URL"
               className={`${INPUT_CLASS} flex-1 font-mono`}
             />
 
             {gridTitleImageValue && (
-              <ActionButton
-                data-testid="btn-clear-grid-title-image"
-                variant="danger"
+              <IconButton
                 size="md"
+                variant="danger"
+                label="Clear title image"
+                data-testid="btn-clear-grid-title-image"
                 onClick={onClearImage}
-                aria-label="Hapus gambar judul"
-                title="Hapus gambar judul"
-                className="px-2.5"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-              </ActionButton>
+                <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </IconButton>
             )}
           </div>
 
           {gridTitlePreviewSrc && (
             <div
               data-testid="grid-title-image-preview"
-              className="flex items-center gap-3 px-3 py-2 rounded-lg bg-[#0A0D12] border border-[#273244]"
+              className="flex items-center gap-2.5 px-2.5 py-2 rounded-md bg-[#090B0E] border border-[#2A3242]"
             >
               <SafeImage
                 src={gridTitlePreviewSrc}
-                alt="Pratinjau judul grid"
-                className="h-8 object-contain max-w-[200px]"
-                fallbackClassName="h-8 w-16 rounded"
-                fallbackLabel="Gagal muat"
+                alt="Grid title preview"
+                className="h-7 object-contain max-w-[180px]"
+                fallbackClassName="h-7 w-14 rounded"
+                fallbackLabel="Load error"
               />
-              <div className="h-5 w-px bg-[#273244]" />
-              <span className="font-orbitron font-bold tracking-wider text-xs uppercase text-[#F3F6FA] truncate">
+              <div className="h-4 w-px bg-[#2A3242]" />
+              <span className="font-orbitron font-bold tracking-wider text-xs uppercase text-[#F1F5F9] truncate">
                 {gridTitleValue || "STARTING GRID"}
               </span>
             </div>

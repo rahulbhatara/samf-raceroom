@@ -27,18 +27,18 @@ function formatGearDisplay(gear: number | null, fallback: number | string = "N")
 
 const MODE_LABELS: Record<string, string> = {
   sprint: "Sprint",
-  qualifying: "Kualifikasi",
+  qualifying: "Qualifying",
   endurance: "WEC",
 };
 
 const FLAG_META: Record<string, { label: string; tone: "green" | "amber" | "red" | "neutral" }> = {
-  red: { label: "Bendera Merah", tone: "red" },
-  checkered: { label: "Selesai", tone: "neutral" },
+  red: { label: "Red Flag", tone: "red" },
+  checkered: { label: "Finished", tone: "neutral" },
   sc: { label: "Safety Car", tone: "amber" },
-  sc_ending: { label: "SC Berakhir", tone: "amber" },
-  yellow: { label: "Bendera Kuning", tone: "amber" },
-  green: { label: "Bendera Hijau", tone: "green" },
-  formation: { label: "Lap Formasi", tone: "neutral" },
+  sc_ending: { label: "SC In", tone: "amber" },
+  yellow: { label: "Yellow Flag", tone: "amber" },
+  green: { label: "Green Flag", tone: "green" },
+  formation: { label: "Formation", tone: "neutral" },
 };
 
 export const LiveStatsMonitoring: React.FC = () => {
@@ -97,7 +97,7 @@ export const LiveStatsMonitoring: React.FC = () => {
               } else {
                 next.set(num, {
                   number: num,
-                  name: `MOBIL #${num}`,
+                  name: `CAR #${num}`,
                   team: "",
                   color: "#F59E0B",
                   position: next.size + 1,
@@ -169,7 +169,7 @@ export const LiveStatsMonitoring: React.FC = () => {
 
                 next.set(c.car_number, {
                   number: c.car_number,
-                  name: c.active_driver || c.driver_1 || `MOBIL #${c.car_number}`,
+                  name: c.active_driver || c.driver_1 || `CAR #${c.car_number}`,
                   team: c.team_name || "",
                   color: c.color || "#F59E0B",
                   logoUrl: sanitizeImageUrl(getTeamLogo(c.team_name, c.logo_url)),
@@ -245,7 +245,7 @@ export const LiveStatsMonitoring: React.FC = () => {
 
               next.set(d.number, {
                 number: d.number,
-                name: d.name || `Pembalap ${d.number}`,
+                name: d.name || `Driver ${d.number}`,
                 team: d.team || "",
                 color: d.color || "#F59E0B",
                 logoUrl: sanitizeImageUrl(telem?.logo_url || getTeamLogo(d.team)),
@@ -297,12 +297,12 @@ export const LiveStatsMonitoring: React.FC = () => {
 
   const activeFlagInfo = useMemo(() => {
     const resolved = resolveActiveFlag(flags);
-    if (!resolved.active) return { label: "Siap Balap", tone: "neutral" as const };
+    if (!resolved.active) return { label: "Standby", tone: "neutral" as const };
     return FLAG_META[resolved.type] || { label: resolved.label, tone: "neutral" as const };
   }, [flags]);
 
   return (
-    <div className="min-h-screen bg-[#0A0D12] text-[#F3F6FA] font-sans flex flex-col select-none antialiased">
+    <div className="min-h-screen bg-[#090B0E] text-[#F1F5F9] font-sans flex flex-col select-none antialiased">
       <AppTopBar
         activeView="stats"
         testId="stats-header"
@@ -315,7 +315,7 @@ export const LiveStatsMonitoring: React.FC = () => {
           <>
             <span className="text-slate-700" aria-hidden="true">/</span>
             <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono">
-              <Clock className="w-3.5 h-3.5 text-slate-500" />
+              <Clock className="w-3.5 h-3.5 text-slate-500" strokeWidth={1.75} />
               <span>{formatTime(sessionTime, true)}</span>
             </span>
             <span className="text-slate-700" aria-hidden="true">/</span>
@@ -323,16 +323,16 @@ export const LiveStatsMonitoring: React.FC = () => {
           </>
         }
         rightSlot={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {/* Speed Unit Segmented Control */}
-            <div className="flex rounded-lg bg-[#161D29] p-0.5 border border-[#273244] text-[11px] font-mono">
+            <div className="flex rounded-md bg-[#171C26] p-0.5 border border-[#2A3242] text-[11px] font-mono">
               <button
                 type="button"
                 aria-pressed={speedUnit === "km/h"}
                 onClick={() => setSpeedUnit("km/h")}
-                className={`px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap ${
                   speedUnit === "km/h"
-                    ? "bg-amber-500 text-[#0A0D12] font-bold"
+                    ? "bg-amber-500 text-[#090B0E] font-bold"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
@@ -342,9 +342,9 @@ export const LiveStatsMonitoring: React.FC = () => {
                 type="button"
                 aria-pressed={speedUnit === "mph"}
                 onClick={() => setSpeedUnit("mph")}
-                className={`px-2 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-0.5 rounded transition-colors cursor-pointer whitespace-nowrap ${
                   speedUnit === "mph"
-                    ? "bg-amber-500 text-[#0A0D12] font-bold"
+                    ? "bg-amber-500 text-[#090B0E] font-bold"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
@@ -353,31 +353,33 @@ export const LiveStatsMonitoring: React.FC = () => {
             </div>
 
             {/* View Switch Segmented Control */}
-            <div className="flex rounded-lg bg-[#161D29] p-0.5 border border-[#273244] text-xs">
+            <div className="flex rounded-md bg-[#171C26] p-0.5 border border-[#2A3242] text-xs">
               <button
                 type="button"
                 aria-pressed={activeTab === "cockpit"}
                 onClick={() => setActiveTab("cockpit")}
-                className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                title="Standings & Cockpit"
+                className={`px-2 py-0.5 rounded inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === "cockpit"
-                    ? "bg-[#273244] text-white font-semibold"
+                    ? "bg-[#2A3242] text-white font-semibold"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                <Gauge className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">Klasemen</span>
+                <Gauge className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+                <span className="hidden sm:inline">Standings</span>
               </button>
               <button
                 type="button"
                 aria-pressed={activeTab === "grid"}
                 onClick={() => setActiveTab("grid")}
-                className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                title="Telemetry Grid"
+                className={`px-2 py-0.5 rounded inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === "grid"
-                    ? "bg-[#273244] text-white font-semibold"
+                    ? "bg-[#2A3242] text-white font-semibold"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
-                <Layers className="w-3.5 h-3.5 text-amber-400" />
+                <Layers className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
                 <span className="hidden sm:inline">Grid</span>
               </button>
             </div>
@@ -385,13 +387,13 @@ export const LiveStatsMonitoring: React.FC = () => {
         }
       />
 
-      <main className="flex-1 p-4 sm:p-6 max-w-[1600px] mx-auto w-full flex flex-col gap-5">
+      <main className="flex-1 p-3.5 sm:p-5 max-w-[1600px] mx-auto w-full flex flex-col gap-3.5">
         {/* Session Fastest Lap Banner (FIA Purple Semantic Accent) */}
         {fastestLapHolder && (
-          <div className="px-4 py-2.5 rounded-xl bg-purple-950/35 border border-purple-500/35 flex items-center justify-between gap-3 text-xs tabular-nums">
+          <div className="px-3.5 py-2 rounded-md bg-purple-950/40 border border-purple-500/40 flex items-center justify-between gap-3 text-xs tabular-nums">
             <div className="flex items-center gap-2 min-w-0">
-              <Award className="w-4 h-4 text-purple-400 shrink-0" />
-              <span className="text-purple-300 font-medium whitespace-nowrap">Lap Tercepat Sesi:</span>
+              <Award className="w-4 h-4 text-purple-400 shrink-0" strokeWidth={1.75} />
+              <span className="text-purple-300 font-medium whitespace-nowrap">Fastest Lap:</span>
               <span className="font-f1-bold text-white uppercase truncate">
                 {fastestLapHolder.name}
               </span>
@@ -408,7 +410,7 @@ export const LiveStatsMonitoring: React.FC = () => {
         )}
 
         {activeTab === "cockpit" ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
             <div className="lg:col-span-7">
               <StandingsTable
                 cars={sortedCars}
@@ -419,7 +421,7 @@ export const LiveStatsMonitoring: React.FC = () => {
               />
             </div>
 
-            <div className="lg:col-span-5 lg:sticky lg:top-20">
+            <div className="lg:col-span-5 lg:sticky lg:top-16">
               <CockpitTelemetryCard car={focusedCar} speedUnit={speedUnit} />
             </div>
           </div>

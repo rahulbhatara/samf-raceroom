@@ -20,9 +20,9 @@ export const EventLogPanel: React.FC = () => {
     try {
       await api.clearLog();
       clearLogEntries();
-      addToast("Log aktivitas berhasil dibersihkan", "info");
+      addToast("Logs cleared", "info");
     } catch {
-      addToast("Gagal membersihkan log aktivitas", "error");
+      addToast("Failed to clear logs", "error");
     }
   };
 
@@ -39,24 +39,23 @@ export const EventLogPanel: React.FC = () => {
   };
 
   return (
-    <div data-testid="panel-log" className="flex flex-col h-full gap-3 select-none">
+    <div data-testid="panel-log" className="flex flex-col h-full gap-2.5 select-none">
       <div className="flex items-center justify-between text-[11px] text-slate-400">
-        <span>Catatan Aktivitas Kendali Balap</span>
-        <span className="font-mono tabular-nums text-slate-300">{logEntries.length} baris</span>
+        <span>Activity Log</span>
+        <span className="font-mono tabular-nums text-slate-300">{logEntries.length} entries</span>
       </div>
 
       <div
         ref={scrollRef}
         data-testid="log-container"
-        className="flex-1 overflow-y-auto font-mono text-[11px] p-3 rounded-xl bg-[#0A0D12] border border-[#1E2736] flex flex-col gap-1.5"
+        className="flex-1 overflow-y-auto font-mono text-[11px] p-2.5 rounded-md bg-[#090B0E] border border-[#1E2430] flex flex-col gap-1"
       >
         {logEntries.length === 0 ? (
           <div className="my-auto py-4">
             <EmptyState
               compact
-              icon={<ScrollText className="w-5 h-5" />}
-              title="Belum ada catatan log"
-              description="Setiap perubahan bendera, penalti, dan aksi sesi akan tercatat otomatis di sini."
+              icon={<ScrollText className="w-5 h-5" strokeWidth={1.75} />}
+              title="No logs"
             />
           </div>
         ) : (
@@ -64,7 +63,7 @@ export const EventLogPanel: React.FC = () => {
             <div
               key={idx}
               data-testid={`log-entry-${idx}`}
-              className={`py-1 border-b border-[#1E2736]/70 last:border-b-0 leading-relaxed break-words tabular-nums ${getEntryColor(
+              className={`py-1 border-b border-[#1E2430]/70 last:border-b-0 leading-snug break-words tabular-nums ${getEntryColor(
                 entry
               )}`}
             >
@@ -81,8 +80,8 @@ export const EventLogPanel: React.FC = () => {
         data-testid="btn-clear-log"
         onClick={handleClearLog}
       >
-        <Trash2 className="w-3.5 h-3.5" />
-        <span>Bersihkan Log</span>
+        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+        <span>Clear Logs</span>
       </ActionButton>
     </div>
   );

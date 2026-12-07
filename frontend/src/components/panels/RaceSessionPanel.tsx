@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { Upload, MapPin, RotateCcw, Brush, Timer, Flag, ExternalLink, Tv, CheckCircle2 } from "lucide-react";
+import { Upload, MapPin, RotateCcw, Eraser, Timer, Flag, ExternalLink, Tv, CheckCircle2 } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 import { requestConfirmation } from "../../utils/dialog";
@@ -7,8 +7,8 @@ import { ActionButton } from "../ui/Primitives";
 
 const MODE_LABELS: Record<string, string> = {
   sprint: "Sprint",
-  qualifying: "Kualifikasi",
-  endurance: "Ketahanan WEC",
+  qualifying: "Qualifying",
+  endurance: "WEC",
 };
 
 export const RaceSessionPanel: React.FC = () => {
@@ -32,12 +32,13 @@ export const RaceSessionPanel: React.FC = () => {
         const res = await api.uploadTrackDef(content);
         if (res.track_name) {
           setTrackName(res.track_name);
-          addToast(`Sirkuit dimuat: ${res.track_name}`, "success");
+          addToast(`Track loaded: ${res.track_name}`, "success");
         } else {
-          addToast(res.error || "Gagal memuat definisi sirkuit.", "error");
+          addToast(res.error || "Failed to load track", "error");
         }
-      } catch (err: any) {
-        addToast(err?.message || "Gagal membaca file definisi sirkuit.", "error");
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Failed to read track file";
+        addToast(msg, "error");
       }
     };
     reader.readAsText(file);
@@ -46,25 +47,25 @@ export const RaceSessionPanel: React.FC = () => {
   const handleSetGrid = async () => {
     try {
       await api.setGrid();
-      addToast("Posisi Starting Grid disimpan.", "success");
+      addToast("Starting grid saved", "success");
     } catch {
-      addToast("Gagal menyimpan posisi grid.", "error");
+      addToast("Failed to save grid", "error");
     }
   };
 
   const handleRestartRace = () => {
     requestConfirmation({
-      title: "Mulai Ulang Sesi?",
-      message: "Posisi dan catatan lap akan diatur ulang, tetapi daftar pembalap tetap dipertahankan.",
-      confirmText: "Mulai Ulang",
-      cancelText: "Batal",
+      title: "Restart Session?",
+      message: "Reset lap records and positions while keeping the current driver grid.",
+      confirmText: "Restart",
+      cancelText: "Cancel",
       variant: "warning",
       onConfirm: async () => {
         try {
           await api.restartRace();
-          addToast("Sesi balap dimulai ulang.", "success");
+          addToast("Session restarted", "success");
         } catch {
-          addToast("Gagal memulai ulang sesi balap.", "error");
+          addToast("Failed to restart session", "error");
         }
       },
     });
@@ -72,28 +73,28 @@ export const RaceSessionPanel: React.FC = () => {
 
   const handleResetPenalties = () => {
     requestConfirmation({
-      title: "Hapus Semua Penalti?",
-      message: "Seluruh penalti waktu untuk semua pembalap akan dihapus.",
-      confirmText: "Hapus Semua",
-      cancelText: "Batal",
+      title: "Clear Penalties?",
+      message: "Remove all active time penalties across every car.",
+      confirmText: "Clear All",
+      cancelText: "Cancel",
       variant: "danger",
       onConfirm: async () => {
         try {
           await api.resetPenalties();
-          addToast("Seluruh penalti telah dibersihkan.", "success");
+          addToast("All penalties cleared", "success");
         } catch {
-          addToast("Gagal menghapus penalti.", "error");
+          addToast("Failed to clear penalties", "error");
         }
       },
     });
   };
 
   return (
-    <div data-testid="panel-race" className="flex flex-col gap-5 h-full overflow-y-auto pr-1 select-none">
+    <div data-testid="panel-race" className="flex flex-col gap-4 h-full overflow-y-auto pr-0.5 select-none">
       {/* Track Definition Upload */}
-      <section className="flex flex-col gap-2">
-        <div className="text-[11px] font-medium text-slate-400">Definisi Sirkuit</div>
-        <div className="p-3.5 bg-[#11161F] rounded-xl border border-[#1E2736] flex flex-col gap-2.5">
+      <section className="flex flex-col gap-1.5">
+        <div className="text-[11px] font-medium text-slate-400">Track Definition</div>
+        <div className="p-3 bg-[#11151C] rounded-md border border-[#1E2430] flex flex-col gap-2">
           <input
             type="file"
             ref={fileInputRef}
@@ -107,36 +108,36 @@ export const RaceSessionPanel: React.FC = () => {
             type="button"
             data-testid="btn-upload-trackdef"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full py-2.5 px-3 rounded-lg border border-dashed border-[#384760] hover:border-amber-500/60 text-xs font-medium text-slate-200 hover:text-white flex items-center justify-center gap-2 transition-colors bg-[#161D29] cursor-pointer"
+            className="w-full py-2 px-3 rounded-md border border-dashed border-[#3A455A] hover:border-amber-500/60 text-xs font-medium text-slate-200 hover:text-white flex items-center justify-center gap-2 transition-colors bg-[#171C26] cursor-pointer"
           >
-            <Upload className="w-4 h-4 text-amber-400" />
-            <span>Pilih file .trackdef.json</span>
+            <Upload className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+            <span>Upload .trackdef.json</span>
           </button>
 
-          <div data-testid="loaded-track-name" className="text-xs font-mono text-center">
+          <div data-testid="loaded-track-name" className="text-[11px] font-mono text-center">
             {trackName ? (
               <span className="inline-flex items-center gap-1.5 text-emerald-400 font-semibold">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
                 <span>{trackName}</span>
               </span>
             ) : (
-              <span className="text-slate-500">Belum ada sirkuit dimuat</span>
+              <span className="text-slate-500">No track loaded</span>
             )}
           </div>
         </div>
       </section>
 
       {/* Session Mode */}
-      <section className="flex flex-col gap-2">
+      <section className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between text-[11px]">
-          <span className="font-medium text-slate-400">Mode Sesi</span>
+          <span className="font-medium text-slate-400">Session Mode</span>
           <span className="font-mono text-amber-400 font-semibold">
             {MODE_LABELS[sessionMode] || sessionMode}
           </span>
         </div>
 
-        <div className="p-3.5 bg-[#11161F] rounded-xl border border-[#1E2736] flex flex-col gap-2.5">
-          <div className="grid grid-cols-2 gap-2">
+        <div className="p-3 bg-[#11151C] rounded-md border border-[#1E2430] flex flex-col gap-2">
+          <div className="grid grid-cols-2 gap-1.5">
             <ActionButton
               data-testid="btn-mode-qualifying"
               variant={sessionMode === "qualifying" ? "primary" : "secondary"}
@@ -144,14 +145,14 @@ export const RaceSessionPanel: React.FC = () => {
               onClick={async () => {
                 try {
                   await api.setSessionMode("qualifying");
-                  addToast("Mode Kualifikasi diaktifkan.", "success");
+                  addToast("Qualifying mode active", "success");
                 } catch {
-                  addToast("Gagal mengaktifkan mode kualifikasi.", "error");
+                  addToast("Failed to switch mode", "error");
                 }
               }}
             >
-              <Timer className="w-3.5 h-3.5" />
-              <span>Kualifikasi</span>
+              <Timer className="w-3.5 h-3.5" strokeWidth={1.75} />
+              <span>Qualifying</span>
             </ActionButton>
 
             <ActionButton
@@ -161,34 +162,34 @@ export const RaceSessionPanel: React.FC = () => {
               onClick={async () => {
                 try {
                   await api.setSessionMode("sprint");
-                  addToast("Mode Balap Sprint diaktifkan.", "success");
+                  addToast("Sprint mode active", "success");
                 } catch {
-                  addToast("Gagal mengaktifkan mode sprint.", "error");
+                  addToast("Failed to switch mode", "error");
                 }
               }}
             >
-              <Flag className="w-3.5 h-3.5" />
+              <Flag className="w-3.5 h-3.5" strokeWidth={1.75} />
               <span>Sprint</span>
             </ActionButton>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#1E2736]">
+          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-[#1E2430]">
             <a
               href="/qualifying"
               target="_blank"
               rel="noreferrer"
-              className="h-8 px-2 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white bg-[#161D29] hover:bg-[#1C2534] border border-[#273244] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-7 px-2 rounded-md text-[11px] font-mono text-slate-300 hover:text-white bg-[#171C26] hover:bg-[#1E2533] border border-[#2A3242] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <ExternalLink className="w-3 h-3 text-slate-400" />
+              <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
               <span>/qualifying</span>
             </a>
             <a
               href="/scoreboard"
               target="_blank"
               rel="noreferrer"
-              className="h-8 px-2 rounded-lg text-[11px] font-medium text-slate-300 hover:text-white bg-[#161D29] hover:bg-[#1C2534] border border-[#273244] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-7 px-2 rounded-md text-[11px] font-mono text-slate-300 hover:text-white bg-[#171C26] hover:bg-[#1E2533] border border-[#2A3242] inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <ExternalLink className="w-3 h-3 text-slate-400" />
+              <ExternalLink className="w-3 h-3 text-slate-400" strokeWidth={1.75} />
               <span>/scoreboard</span>
             </a>
           </div>
@@ -196,12 +197,12 @@ export const RaceSessionPanel: React.FC = () => {
       </section>
 
       {/* Race Controls */}
-      <section className="flex flex-col gap-2">
-        <div className="text-[11px] font-medium text-slate-400">Kontrol Sesi</div>
-        <div className="grid grid-cols-2 gap-2">
+      <section className="flex flex-col gap-1.5">
+        <div className="text-[11px] font-medium text-slate-400">Session Controls</div>
+        <div className="grid grid-cols-2 gap-1.5">
           <ActionButton data-testid="btn-set-grid" variant="secondary" size="md" onClick={handleSetGrid}>
-            <MapPin className="w-3.5 h-3.5 text-amber-400" />
-            <span>Simpan Grid</span>
+            <MapPin className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+            <span>Set Grid</span>
           </ActionButton>
 
           <ActionButton
@@ -210,8 +211,8 @@ export const RaceSessionPanel: React.FC = () => {
             size="md"
             onClick={handleRestartRace}
           >
-            <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-            <span>Mulai Ulang</span>
+            <RotateCcw className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+            <span>Restart</span>
           </ActionButton>
         </div>
 
@@ -222,13 +223,13 @@ export const RaceSessionPanel: React.FC = () => {
           fullWidth
           onClick={handleResetPenalties}
         >
-          <Brush className="w-3.5 h-3.5" />
-          <span>Hapus Semua Penalti</span>
+          <Eraser className="w-3.5 h-3.5" strokeWidth={1.75} />
+          <span>Clear Penalties</span>
         </ActionButton>
       </section>
 
       {/* Broadcast Director Shortcut */}
-      <section className="pt-2 border-t border-[#1E2736]">
+      <section className="pt-2 border-t border-[#1E2430]">
         <ActionButton
           data-testid="btn-open-dedicated-broadcast"
           variant="secondary"
@@ -242,8 +243,8 @@ export const RaceSessionPanel: React.FC = () => {
             }
           }}
         >
-          <Tv className="w-4 h-4 text-amber-400" />
-          <span>Buka Studio Siaran (/director)</span>
+          <Tv className="w-3.5 h-3.5 text-amber-400" strokeWidth={1.75} />
+          <span>Broadcast (/director)</span>
         </ActionButton>
       </section>
     </div>

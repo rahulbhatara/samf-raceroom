@@ -7,18 +7,18 @@ import { resolveActiveFlag } from "../../utils/flagUtils";
 import { PanelCard, SafeImage } from "../ui/Primitives";
 
 const MODE_LABELS: Record<string, string> = {
-  sprint: "Balap Sprint",
-  qualifying: "Kualifikasi",
-  endurance: "Ketahanan WEC",
+  sprint: "Sprint",
+  qualifying: "Qualifying",
+  endurance: "WEC",
 };
 
 const FLAG_DISPLAY_LABELS: Record<string, string> = {
-  red: "BENDERA MERAH",
-  sc_ending: "SAFETY CAR BERAKHIR LAP INI",
+  red: "RED FLAG",
+  sc_ending: "SC IN THIS LAP",
   sc: "SAFETY CAR",
-  formation: "LAP FORMASI",
-  green: "BENDERA HIJAU",
-  checkered: "BENDERA KOTAK-KOTAK",
+  formation: "FORMATION LAP",
+  green: "GREEN FLAG",
+  checkered: "CHECKERED FLAG",
 };
 
 export const FlagPreviewBar: React.FC = () => {
@@ -34,7 +34,7 @@ export const FlagPreviewBar: React.FC = () => {
 
   const renderFlagBanner = () => {
     const bannerBase =
-      "w-full py-3.5 px-5 rounded-lg text-center font-orbitron text-sm sm:text-base font-bold tracking-wider border flex items-center justify-center gap-3";
+      "w-full py-3 px-4 rounded-md text-center font-orbitron text-sm font-bold tracking-wider border flex items-center justify-center gap-2.5";
 
     switch (resolved.type) {
       case "red":
@@ -46,38 +46,38 @@ export const FlagPreviewBar: React.FC = () => {
       case "sc_ending":
         return (
           <div data-testid="flag-banner" className={`${bannerBase} text-white bg-orange-500 border-orange-400`}>
-            <SafeImage src={CDN_ICONS.SAFETY_CAR} alt="Safety Car" className="h-4 sm:h-5 brightness-0 invert object-contain" />
+            <SafeImage src={CDN_ICONS.SAFETY_CAR} alt="Safety Car" className="h-4 brightness-0 invert object-contain" />
             <span>{FLAG_DISPLAY_LABELS.sc_ending}</span>
           </div>
         );
       case "sc":
         return (
-          <div data-testid="flag-banner" className={`${bannerBase} text-[#0A0D12] bg-amber-400 border-amber-300`}>
-            <SafeImage src={CDN_ICONS.SAFETY_CAR} alt="Safety Car" className="h-4 sm:h-5 brightness-0 object-contain" />
+          <div data-testid="flag-banner" className={`${bannerBase} text-[#090B0E] bg-amber-400 border-amber-300`}>
+            <SafeImage src={CDN_ICONS.SAFETY_CAR} alt="Safety Car" className="h-4 brightness-0 object-contain" />
             <span>{FLAG_DISPLAY_LABELS.sc}</span>
           </div>
         );
       case "yellow":
         return (
-          <div data-testid="flag-banner" className={`${bannerBase} text-[#0A0D12] bg-yellow-400 border-yellow-300`}>
-            {resolved.label.replace("YELLOW", "KUNING")}
+          <div data-testid="flag-banner" className={`${bannerBase} text-[#090B0E] bg-yellow-400 border-yellow-300`}>
+            {resolved.label}
           </div>
         );
       case "formation":
         return (
-          <div data-testid="flag-banner" className={`${bannerBase} text-[#0A0D12] bg-slate-200 border-slate-100`}>
+          <div data-testid="flag-banner" className={`${bannerBase} text-[#090B0E] bg-slate-200 border-slate-100`}>
             {FLAG_DISPLAY_LABELS.formation}
           </div>
         );
       case "green":
         return (
-          <div data-testid="flag-banner" className={`${bannerBase} text-[#0A0D12] bg-emerald-400 border-emerald-300`}>
+          <div data-testid="flag-banner" className={`${bannerBase} text-[#090B0E] bg-emerald-400 border-emerald-300`}>
             {FLAG_DISPLAY_LABELS.green}
           </div>
         );
       case "checkered":
         return (
-          <div data-testid="flag-banner" className={`${bannerBase} text-white bg-[#161D29] border-slate-500`}>
+          <div data-testid="flag-banner" className={`${bannerBase} text-white bg-[#171C26] border-[#3A455A]`}>
             {FLAG_DISPLAY_LABELS.checkered}
           </div>
         );
@@ -85,18 +85,13 @@ export const FlagPreviewBar: React.FC = () => {
         return (
           <div
             data-testid="flag-none"
-            className="w-full py-3.5 px-4 rounded-lg bg-[#0E131B] border border-[#1E2736] flex items-center justify-between gap-3"
+            className="w-full py-3 px-3.5 rounded-md bg-[#0D1015] border border-[#1E2430] flex items-center justify-between gap-3"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ShieldCheck className="w-4 h-4 text-slate-500 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-200 truncate">Lintasan Siaga</p>
-                <p className="text-[11px] text-slate-400 truncate">
-                  Belum ada bendera aktif di layar siaran
-                </p>
-              </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck strokeWidth={1.75} className="w-4 h-4 text-[#64748B] shrink-0" />
+              <span className="text-xs font-medium text-[#CBD5E1] truncate">Track Clear</span>
             </div>
-            <span className="text-[11px] font-mono text-slate-500 shrink-0">SIAGA</span>
+            <span className="text-[11px] font-mono text-[#64748B] shrink-0">STANDBY</span>
           </div>
         );
     }
@@ -105,36 +100,36 @@ export const FlagPreviewBar: React.FC = () => {
   return (
     <PanelCard
       testId="flag-preview-bar"
-      title="Status Lintasan"
+      title="Track Status"
       headerRight={
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] font-mono text-[#94A3B8]">
           {MODE_LABELS[sessionMode] || sessionMode}
         </span>
       }
       className="h-full"
-      bodyClassName="justify-between gap-3"
+      bodyClassName="justify-between gap-2.5"
     >
       <div className="flex-1 flex items-center justify-center">
         {isSequenceActive ? (
           <div
             data-testid="start-lights"
-            className="w-full flex flex-col items-center justify-center gap-2.5 py-3 px-4 bg-[#0A0D12] rounded-lg border border-[#273244]"
+            className="w-full flex flex-col items-center justify-center gap-2 py-2.5 px-4 bg-[#090B0E] rounded-md border border-[#2A3242]"
           >
-            <div className="flex items-center justify-center gap-3.5">
+            <div className="flex items-center justify-center gap-3">
               {[1, 2, 3, 4, 5].map((lightNum) => (
                 <div
                   key={lightNum}
                   data-testid={`light-${lightNum}`}
-                  className={`w-6 h-6 rounded-full border transition-colors duration-150 ${
+                  className={`w-5 h-5 rounded-full border transition-colors duration-150 ${
                     activeLightsCount >= lightNum
-                      ? "bg-red-600 border-red-400 shadow-[0_0_12px_rgba(239,68,68,0.65)]"
-                      : "bg-[#161D29] border-[#273244] opacity-45"
+                      ? "bg-red-600 border-red-400"
+                      : "bg-[#171C26] border-[#2A3242] opacity-40"
                   }`}
                 />
               ))}
             </div>
-            <span className="text-[11px] font-mono text-red-400 tracking-wider">
-              HITUNG MUNDUR START
+            <span className="text-[10px] font-mono font-bold text-red-400 tracking-wider">
+              START SEQUENCE
             </span>
           </div>
         ) : (
@@ -142,14 +137,14 @@ export const FlagPreviewBar: React.FC = () => {
         )}
       </div>
 
-      {/* Compact Session Context Footer (eliminates empty dead space) */}
-      <div className="flex items-center justify-between gap-3 pt-2.5 border-t border-[#1E2736] text-[11px] text-slate-400 tabular-nums">
+      {/* Compact Session Meta */}
+      <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#1E2430] text-[11px] text-[#94A3B8] tabular-nums">
         <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-          <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-          <span className="truncate">{trackName || "Sirkuit belum dimuat"}</span>
+          <MapPin strokeWidth={1.75} className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+          <span className="truncate">{trackName || "No track loaded"}</span>
         </span>
-        <span className="shrink-0 font-mono text-slate-400">
-          <strong className="text-slate-200">{driversCount}</strong> Pembalap
+        <span className="shrink-0 font-mono text-[#94A3B8]">
+          <strong className="text-[#F1F5F9]">{driversCount}</strong> Cars
         </span>
       </div>
     </PanelCard>

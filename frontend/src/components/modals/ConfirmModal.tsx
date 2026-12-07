@@ -34,19 +34,19 @@ export const ConfirmModal: React.FC = () => {
         closeConfirm();
       } else if (isEndRace) {
         await api.endRace();
-        addToast("Bendera kotak-kotak aktif — balapan diakhiri", "success");
+        addToast("Checkered flag active — race ended", "success");
         setActiveModal(null);
       } else if (isResetRace) {
         await api.resetRace();
         setSelectedDriverNumber(null);
-        addToast("Sesi balap berhasil direset", "info");
+        addToast("Session reset", "info");
         setActiveModal(null);
       }
     } catch {
       if (confirmConfig) {
-        addToast("Aksi gagal dijalankan", "error");
+        addToast("Action failed", "error");
       } else {
-        addToast(isEndRace ? "Gagal mengakhiri balapan" : "Gagal mereset sesi balap", "error");
+        addToast(isEndRace ? "Failed to end race" : "Failed to reset session", "error");
       }
     } finally {
       setIsSubmitting(false);
@@ -56,20 +56,20 @@ export const ConfirmModal: React.FC = () => {
   const title = confirmConfig
     ? confirmConfig.title
     : isEndRace
-    ? "Akhiri Balapan?"
-    : "Reset Sesi Balap?";
+    ? "End Race?"
+    : "Reset Session?";
 
   const message = confirmConfig
     ? confirmConfig.message
     : isEndRace
-    ? "Aksi ini akan mengaktifkan bendera kotak-kotak dan memfinalisasi catatan penalti. Lanjutkan mengakhiri balapan?"
-    : "Aksi ini akan menghapus daftar pembalap aktif, penalti, dan status bendera saat ini. Lanjutkan mulai ulang?";
+    ? "Activate checkered flag and finalize current penalty records."
+    : "Clear active drivers, penalties, and current track flags.";
 
   const actionText = confirmConfig
-    ? confirmConfig.confirmText || "Konfirmasi"
+    ? confirmConfig.confirmText || "Confirm"
     : isEndRace
-    ? "Ya, Akhiri Balapan"
-    : "Ya, Reset Semua";
+    ? "End Race"
+    : "Reset";
 
   const isDanger = confirmConfig ? confirmConfig.variant !== "warning" : isEndRace;
 
@@ -80,25 +80,26 @@ export const ConfirmModal: React.FC = () => {
       maxWidthClass="max-w-sm"
       icon={
         isEndRace ? (
-          <Flag className="w-4 h-4 text-red-400" />
+          <Flag className="w-4 h-4 text-red-400" strokeWidth={1.75} />
         ) : (
           <AlertTriangle
             className={`w-4 h-4 ${isDanger ? "text-red-400" : "text-amber-400"}`}
+            strokeWidth={1.75}
           />
         )
       }
       onClose={handleClose}
     >
-      <p className="text-xs text-slate-300 leading-relaxed mb-5">{message}</p>
+      <p className="text-xs text-slate-300 leading-relaxed mb-4">{message}</p>
 
-      <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#1E2736]">
+      <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#1E2430]">
         <ActionButton
           variant="secondary"
           size="md"
           data-testid="btn-confirm-cancel"
           onClick={handleClose}
         >
-          {confirmConfig?.cancelText || "Batal"}
+          {confirmConfig?.cancelText || "Cancel"}
         </ActionButton>
 
         <ActionButton
@@ -109,11 +110,11 @@ export const ConfirmModal: React.FC = () => {
           onClick={handleConfirm}
           className={
             isDanger
-              ? "bg-red-600 text-white border-red-500 hover:bg-red-500 hover:text-white font-bold"
+              ? "bg-red-600 text-white border-red-500 hover:bg-red-500 hover:text-white font-semibold"
               : ""
           }
         >
-          {isSubmitting ? "Memproses..." : actionText}
+          {isSubmitting ? "Working..." : actionText}
         </ActionButton>
       </div>
     </ModalShell>

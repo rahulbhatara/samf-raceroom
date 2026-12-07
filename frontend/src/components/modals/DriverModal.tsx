@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Car, Shield, Link } from "lucide-react";
+import { Car, Shield, Link, X } from "lucide-react";
 import { useRaceStore } from "../../stores/raceStore";
 import { api } from "../../services/api";
 import { LIVERY_COLORS } from "../../constants/teams";
@@ -7,6 +7,7 @@ import { DRIVER_PLACEHOLDER_URL } from "../../config/cdn";
 import { sanitizeImageUrl } from "../../utils/telemetry";
 import {
   ActionButton,
+  IconButton,
   INPUT_CLASS,
   LABEL_CLASS,
   ModalShell,
@@ -107,16 +108,16 @@ export const DriverModal: React.FC = () => {
     try {
       const carNum = parseInt(number, 10);
       const gridPos = parseInt(gridPosition, 10) || drivers.length + 1;
-      const finalTeam = team === "Custom" ? customTeam.trim() || "Independen" : team;
+      const finalTeam = team === "Custom" ? customTeam.trim() || "Independent" : team;
 
       if (!name.trim()) {
-        addToast("Nama pembalap wajib diisi", "warning");
+        addToast("Driver name required", "warning");
         setIsLoading(false);
         return;
       }
 
       if (isNaN(carNum) || carNum <= 0) {
-        addToast("Nomor mobil harus berupa angka positif", "warning");
+        addToast("Car number must be positive", "warning");
         setIsLoading(false);
         return;
       }
@@ -124,7 +125,7 @@ export const DriverModal: React.FC = () => {
       const trimmedPhoto = photoUrl.trim();
       const safePhoto = trimmedPhoto ? sanitizeImageUrl(trimmedPhoto) : "";
       if (trimmedPhoto && !safePhoto) {
-        addToast("URL foto harus berupa tautan http(s) atau path relatif yang valid", "warning");
+        addToast("Invalid photo URL", "warning");
         setIsLoading(false);
         return;
       }
@@ -139,10 +140,10 @@ export const DriverModal: React.FC = () => {
           grid_position: gridPos,
           photo_url: safePhoto,
         });
-        addToast(`Pembalap #${carNum} "${name.trim()}" diperbarui`, "success");
+        addToast(`Updated #${carNum} ${name.trim()}`, "success");
       } else {
         if (drivers.some((d) => d.number === carNum)) {
-          addToast(`Mobil #${carNum} sudah terdaftar di grid`, "error");
+          addToast(`Car #${carNum} already on grid`, "error");
           setIsLoading(false);
           return;
         }
@@ -155,14 +156,14 @@ export const DriverModal: React.FC = () => {
           grid_position: gridPos,
           photo_url: safePhoto,
         });
-        addToast(`Pembalap #${carNum} "${name.trim()}" ditambahkan ke grid`, "success");
+        addToast(`Added #${carNum} ${name.trim()}`, "success");
       }
 
       const raceData = await api.getRaceData();
       setRaceData(raceData);
       handleClose();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal menyimpan data pembalap";
+      const msg = err instanceof Error ? err.message : "Failed to save driver";
       addToast(msg, "error");
     } finally {
       setIsLoading(false);
@@ -176,15 +177,15 @@ export const DriverModal: React.FC = () => {
   return (
     <ModalShell
       testId="driver-modal"
-      title={isEdit ? `Edit Pembalap #${editingDriver?.number}` : "Tambah Pembalap"}
-      icon={<Car className="w-4 h-4" />}
+      title={isEdit ? `Edit #${editingDriver?.number}` : "Add Driver"}
+      icon={<Car className="w-4 h-4" strokeWidth={1.75} />}
       onClose={handleClose}
     >
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+        <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label htmlFor="driver-number" className={LABEL_CLASS}>
-              Nomor Mobil (#)
+              Car #
             </label>
             <input
               id="driver-number"
@@ -202,7 +203,7 @@ export const DriverModal: React.FC = () => {
 
           <div>
             <label htmlFor="driver-grid" className={LABEL_CLASS}>
-              Posisi GRID
+              Grid
             </label>
             <input
               id="driver-grid"
@@ -221,7 +222,7 @@ export const DriverModal: React.FC = () => {
 
         <div>
           <label htmlFor="driver-name" className={LABEL_CLASS}>
-            Nama Pembalap
+            Driver Name
           </label>
           <input
             id="driver-name"
@@ -236,9 +237,9 @@ export const DriverModal: React.FC = () => {
         </div>
 
         <div>
-          <div className="flex items-center justify-between mb-1.5">
+          <div className="flex items-center justify-between mb-1">
             <label htmlFor="driver-team" className="text-[11px] font-medium text-slate-400">
-              Tim Balap
+              Team
             </label>
             <button
               type="button"
@@ -247,25 +248,25 @@ export const DriverModal: React.FC = () => {
                 setActivePanel("teams");
               }}
               className="text-[11px] font-medium text-amber-400 hover:text-amber-300 flex items-center gap-1 cursor-pointer transition-colors"
-              title="Buka Panel Manajemen Tim"
+              title="Open Teams panel"
             >
-              <Shield className="w-3 h-3" />
-              <span>Kelola Tim</span>
+              <Shield className="w-3 h-3" strokeWidth={1.75} />
+              <span>Manage</span>
             </button>
           </div>
 
           {teams.length === 0 && (
-            <div className="p-2.5 mb-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-300 flex items-center justify-between gap-2">
-              <span>Belum ada daftar tim tersimpan.</span>
+            <div className="px-2.5 py-2 mb-2 rounded-md bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 flex items-center justify-between gap-2">
+              <span>No saved teams</span>
               <button
                 type="button"
                 onClick={() => {
                   handleClose();
                   setActivePanel("teams");
                 }}
-                className="px-2.5 py-1 rounded-md bg-amber-500 text-[#0A0D12] text-[10px] font-bold hover:bg-amber-400 transition-colors shrink-0 cursor-pointer"
+                className="px-2 py-0.5 rounded bg-amber-500 text-[#090B0E] text-[10px] font-semibold hover:bg-amber-400 transition-colors shrink-0 cursor-pointer"
               >
-                Buka Tim
+                Teams
               </button>
             </div>
           )}
@@ -282,21 +283,21 @@ export const DriverModal: React.FC = () => {
                 {t.name}
               </option>
             ))}
-            <option value="Custom">Tim Kustom</option>
+            <option value="Custom">Custom Team</option>
           </select>
 
           {selectedTeamObj && (
-            <div className="flex items-center gap-2.5 mt-2 px-3 py-2 rounded-lg bg-[#0E131B] border border-[#1E2736]">
+            <div className="flex items-center gap-2 mt-2 px-2.5 py-1.5 rounded-md bg-[#090B0E] border border-[#1E2430]">
               {safeLogoUrl ? (
                 <SafeImage
                   src={safeLogoUrl}
                   alt={selectedTeamObj.name}
-                  className="w-6 h-6 object-contain rounded shrink-0"
-                  fallbackClassName="w-6 h-6 rounded shrink-0"
+                  className="w-5 h-5 object-contain rounded shrink-0"
+                  fallbackClassName="w-5 h-5 rounded shrink-0"
                 />
               ) : (
                 <div
-                  className="w-3.5 h-3.5 rounded-full border border-white/20 shrink-0"
+                  className="w-3 h-3 rounded-full border border-white/20 shrink-0"
                   style={{ backgroundColor: selectedTeamObj.color }}
                 />
               )}
@@ -315,7 +316,7 @@ export const DriverModal: React.FC = () => {
               data-testid="input-custom-team"
               value={customTeam}
               onChange={(e) => setCustomTeam(e.target.value)}
-              placeholder="Masukkan nama tim"
+              placeholder="Team name"
               className={`${INPUT_CLASS} mt-2`}
             />
           )}
@@ -323,11 +324,11 @@ export const DriverModal: React.FC = () => {
 
         <div>
           <label htmlFor="driver-color" className={LABEL_CLASS}>
-            Warna Aksen Mobil
+            Accent Color
           </label>
           <div className="flex items-center gap-2 mb-2">
             <div
-              className="w-8 h-8 rounded-lg border border-[#2C384D] shrink-0"
+              className="w-8 h-8 rounded-md border border-[#2A3242] shrink-0"
               style={{ backgroundColor: color }}
             />
             <input
@@ -345,74 +346,77 @@ export const DriverModal: React.FC = () => {
               <button
                 key={c}
                 type="button"
-                aria-label={`Pilih warna ${c}`}
+                aria-label={`Select color ${c}`}
+                title={c}
                 onClick={() => setColor(c)}
                 style={{ backgroundColor: c }}
-                className={`w-6 h-6 rounded-md border transition-transform cursor-pointer ${
+                className={`w-6 h-6 rounded border transition-colors cursor-pointer ${
                   color.toLowerCase() === c.toLowerCase()
-                    ? "scale-110 border-white ring-2 ring-amber-400/60"
-                    : "border-[#273244] hover:scale-105"
+                    ? "border-white ring-1 ring-amber-400"
+                    : "border-[#2A3242] hover:border-slate-300"
                 }`}
               />
             ))}
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 pt-3 border-t border-[#1E2736]">
+        <div className="flex flex-col gap-2 pt-3 border-t border-[#1E2430]">
           <div className="flex items-center justify-between">
             <label htmlFor="driver-photo" className="text-[11px] font-medium text-slate-400">
-              URL Foto Pembalap (Opsional)
+              Photo URL
             </label>
             {photoUrl && (
-              <button
-                type="button"
+              <IconButton
+                size="xs"
+                variant="ghost"
+                label="Clear photo URL"
                 onClick={() => setPhotoUrl("")}
-                className="text-[10px] px-2 py-0.5 rounded bg-[#161D29] border border-[#273244] text-slate-400 hover:text-white transition-colors cursor-pointer"
               >
-                Reset
-              </button>
+                <X className="w-3 h-3" strokeWidth={1.75} />
+              </IconButton>
             )}
           </div>
 
           <div className="relative">
-            <Link className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Link
+              className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              strokeWidth={1.75}
+            />
             <input
               id="driver-photo"
               type="text"
               data-testid="input-driver-photo"
               value={photoUrl}
               onChange={(e) => setPhotoUrl(e.target.value)}
-              placeholder="https://example.com/pembalap.png"
-              className={`${INPUT_CLASS} pl-8.5 font-mono`}
+              placeholder="https://example.com/driver.png"
+              className={`${INPUT_CLASS} pl-8 font-mono`}
             />
           </div>
 
-          <div className="border border-[#1E2736] rounded-xl p-2.5 flex items-center gap-3 bg-[#0E131B]">
+          <div className="border border-[#1E2430] rounded-md p-2 flex items-center gap-2.5 bg-[#090B0E]">
             <div
-              className="w-11 h-13 rounded-lg border-2 bg-[#0A0D12] flex items-center justify-center shrink-0 overflow-hidden"
+              className="w-10 h-12 rounded border bg-[#11151C] flex items-center justify-center shrink-0 overflow-hidden"
               style={{ borderColor: color || "#E63946" }}
             >
               <SafeImage
                 src={safePreviewPhoto}
                 fallbackSrc={DRIVER_PLACEHOLDER_URL}
-                alt={name || "Foto Pembalap"}
+                alt={name || "Driver preview"}
                 className="w-full h-full object-cover"
               />
             </div>
             <div className="flex flex-col text-left min-w-0">
-              <span className="text-[11px] font-semibold text-slate-200 truncate">
-                Pratinjau Avatar
-              </span>
+              <span className="text-[11px] font-medium text-slate-200 truncate">Preview</span>
               <span className="text-[10px] text-slate-500 truncate font-mono">
-                {photoUrl || "Menggunakan avatar bawaan lokal"}
+                {photoUrl || "Default avatar"}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#1E2736]">
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#1E2430]">
           <ActionButton variant="secondary" size="md" onClick={handleClose}>
-            Batal
+            Cancel
           </ActionButton>
 
           <ActionButton
@@ -422,7 +426,7 @@ export const DriverModal: React.FC = () => {
             disabled={isLoading}
             data-testid="btn-submit-driver"
           >
-            {isLoading ? "Menyimpan..." : isEdit ? "Simpan Perubahan" : "Tambah Pembalap"}
+            {isLoading ? "Saving..." : isEdit ? "Save" : "Add"}
           </ActionButton>
         </div>
       </form>

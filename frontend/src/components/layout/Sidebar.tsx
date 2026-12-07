@@ -12,16 +12,16 @@ interface SidebarItem {
 }
 
 const OPERATIONS_ITEMS: SidebarItem[] = [
-  { id: "race", label: "Sesi", icon: Flag, title: "Pengaturan Sesi Balap" },
-  { id: "endurance", label: "WEC", icon: Timer, title: "Manajemen Ketahanan WEC" },
-  { id: "teams", label: "Tim", icon: Shield, title: "Manajemen Tim & Livery" },
+  { id: "race", label: "Session", icon: Flag, title: "Race Session" },
+  { id: "endurance", label: "WEC", icon: Timer, title: "WEC Endurance" },
+  { id: "teams", label: "Teams", icon: Shield, title: "Teams & Liveries" },
 ];
 
 const ADMIN_ITEMS: SidebarItem[] = [
-  { id: "users", label: "Akun", icon: Users, title: "Manajemen Operator & Akun" },
-  { id: "spectators", label: "Tiket", icon: Ticket, title: "Tiket Penonton" },
-  { id: "log", label: "Log", icon: ClipboardList, title: "Catatan Kejadian" },
-  { id: "chats", label: "Chat", icon: MessageSquare, title: "Moderasi Obrolan" },
+  { id: "users", label: "Users", icon: Users, title: "Operators & Accounts" },
+  { id: "spectators", label: "Tickets", icon: Ticket, title: "Spectator Tickets" },
+  { id: "log", label: "Logs", icon: ClipboardList, title: "Event Logs" },
+  { id: "chats", label: "Chat", icon: MessageSquare, title: "Chat Moderation" },
 ];
 
 export const Sidebar: React.FC = () => {
@@ -71,14 +71,14 @@ export const Sidebar: React.FC = () => {
         title={item.title}
         aria-label={item.title}
         aria-pressed={isActive}
-        className={`flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors w-full cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
+        className={`flex flex-col items-center justify-center py-2 px-1 rounded-md transition-colors w-full cursor-pointer border focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60 ${
           isActive
             ? "bg-amber-500/15 text-amber-400 border-amber-500/40"
-            : "text-slate-400 hover:text-slate-100 hover:bg-[#161D29] border-transparent"
+            : "text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#171C26] border-transparent"
         }`}
       >
-        <Icon className="w-4 h-4" />
-        <span className="text-[10px] font-medium mt-1 whitespace-nowrap">{item.label}</span>
+        <Icon strokeWidth={1.75} className="w-4 h-4" />
+        <span className="text-[9px] font-medium mt-1 whitespace-nowrap">{item.label}</span>
       </button>
     );
   };
@@ -86,45 +86,44 @@ export const Sidebar: React.FC = () => {
   return (
     <aside
       data-testid="sidebar"
-      aria-label="Panel alat balap"
-      className="fixed left-0 top-0 bottom-0 w-16 bg-[#0E131B] border-r border-[#1E2736] z-40 flex flex-col items-center py-3 select-none"
+      aria-label="Control rail"
+      className="fixed left-0 top-0 bottom-0 w-14 bg-[#0D1015] border-r border-[#1E2430] z-40 flex flex-col items-center py-2.5 select-none"
     >
-      {/* Primary Operations Group */}
-      <div className="flex flex-col gap-1.5 w-full px-1.5">
+      {/* Operations Group */}
+      <div className="flex flex-col gap-1 w-full px-1">
         {OPERATIONS_ITEMS.map(renderItem)}
 
         <button
           type="button"
           data-testid="nav-director"
           onClick={handleOpenDirector}
-          title="Studio Siaran OBS (/director)"
-          aria-label="Studio Siaran OBS"
-          className="flex flex-col items-center justify-center py-2 px-1 rounded-lg transition-colors w-full cursor-pointer border border-transparent text-slate-400 hover:text-amber-400 hover:bg-[#161D29] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+          title="Broadcast Director"
+          aria-label="Broadcast Director"
+          className="flex flex-col items-center justify-center py-2 px-1 rounded-md transition-colors w-full cursor-pointer border border-transparent text-[#94A3B8] hover:text-amber-400 hover:bg-[#171C26] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
         >
-          <Tv className="w-4 h-4" />
-          <span className="text-[10px] font-medium mt-1 whitespace-nowrap">OBS</span>
+          <Tv strokeWidth={1.75} className="w-4 h-4" />
+          <span className="text-[9px] font-medium mt-1 whitespace-nowrap">OBS</span>
         </button>
       </div>
 
-      {/* Divider */}
-      <div className="w-8 h-px bg-[#1E2736] my-2.5" />
+      <div className="w-7 h-px bg-[#1E2430] my-2" />
 
-      {/* Administration Group */}
-      <div className="flex flex-col gap-1.5 w-full px-1.5">
+      {/* Admin Group */}
+      <div className="flex flex-col gap-1 w-full px-1">
         {ADMIN_ITEMS.map(renderItem)}
       </div>
 
-      {/* Bottom Logout */}
-      <div className="mt-auto w-full px-1.5 pt-2.5 border-t border-[#1E2736]">
+      {/* Bottom Sign Out */}
+      <div className="mt-auto w-full px-1 pt-2 border-t border-[#1E2430]">
         <button
           type="button"
           onClick={requestLogout}
           data-testid="logout-btn"
-          title="Keluar"
-          aria-label="Keluar"
-          className="flex items-center justify-center p-2.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/30 transition-colors w-full cursor-pointer"
+          title="Sign out"
+          aria-label="Sign out"
+          className="flex items-center justify-center p-2 rounded-md text-[#94A3B8] hover:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/30 transition-colors w-full cursor-pointer"
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut strokeWidth={1.75} className="w-4 h-4" />
         </button>
       </div>
     </aside>
