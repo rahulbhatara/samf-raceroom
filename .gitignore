@@ -3,6 +3,7 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+package-lock.json
 
 # Database (local runtime data)
 *.db
